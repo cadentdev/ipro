@@ -63,7 +63,7 @@ for img in *.jpg; do ipro resize "$img" --width 1500; done
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.11+
 
 ## Links
 

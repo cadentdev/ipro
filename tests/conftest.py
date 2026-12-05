@@ -19,8 +19,10 @@ from .fixtures import (
 @pytest.fixture
 def temp_dir():
     """Create a temporary directory for test files."""
+    # resolve() expands Windows 8.3 short names (C:\Users\RUNNER~1) and
+    # macOS /var -> /private/var, so paths match what ipro prints
     tmp = tempfile.mkdtemp()
-    yield Path(tmp)
+    yield Path(tmp).resolve()
     # Cleanup after test
     shutil.rmtree(tmp, ignore_errors=True)
 

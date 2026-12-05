@@ -1,6 +1,6 @@
 # ipro
 
-[![Python Version](https://img.shields.io/badge/python-3.8%2B-blue)](https://www.python.org/downloads/)
+[![Python Version](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Tests](https://github.com/cadentdev/ipro/actions/workflows/test.yml/badge.svg)](https://github.com/cadentdev/ipro/actions/workflows/test.yml)
 [![Code Style](https://img.shields.io/badge/code%20style-PEP8-brightgreen.svg)](https://www.python.org/dev/peps/pep-0008/)
@@ -257,7 +257,7 @@ python3 ipro.py resize <file> --height <sizes> [options]
 
 **Required:**
 
-- `<file>`: Path to source image file (JPEG only in v1.0)
+- `<file>`: Path to source image file (JPEG, MPO or HEIF/HEIC; output is always JPEG)
 - `--width <sizes>` OR `--height <sizes>` (mutually exclusive)
   - Comma-separated list of integers
   - Example: `--width 300,600,900,1200`
@@ -651,7 +651,7 @@ python -m pytest tests/ --cov=ipro --cov-report=term-missing
 **CI/CD:**
 
 - GitHub Actions automatically runs tests on all PRs
-- Tests across Python 3.8, 3.9, 3.10, 3.11
+- Tests Python 3.11 to 3.15 on Linux, and the newest Python on macOS and Windows
 
 ### Test-Driven Development
 
@@ -714,11 +714,11 @@ ipro provides clear error messages and appropriate exit codes:
 Error: File not found: photo.jpg
 ```
 
-**Unsupported format (v1.0 JPEG-only):**
+**Unsupported format (resize accepts JPEG, MPO and HEIF/HEIC):**
 
 ```text
-Error: Unsupported format. Version 1.0 supports JPEG only.
-Supported extensions: .jpg, .jpeg, .JPG, .JPEG
+Error: Unsupported format. Resize supports JPEG, MPO and HEIF/HEIC formats.
+Supported extensions: .jpg, .jpeg, .JPG, .JPEG, .MPO, .heic, .HEIC, .heif
 ```
 
 **Invalid quality value:**
@@ -751,10 +751,11 @@ ipro leverages Pillow (PIL) for image processing and supports a wide range of fo
 - ✅ **WebP** (.webp) - Modern web format
 - ✅ **Other formats** - Most Pillow-compatible formats
 
-**Resize Command (v1.0):**
+**Resize Command:**
 
-- ✅ **JPEG only** (.jpg, .jpeg, .JPG, .JPEG)
-- 🔜 PNG, WebP, AVIF support planned for future versions (see Roadmap)
+- ✅ **JPEG and MPO** (.jpg, .jpeg, .JPG, .JPEG, .MPO)
+- ✅ **HEIF/HEIC** (requires pillow-heif); written as `.jpg`
+- 🔜 PNG, WebP, AVIF input planned for future versions (see Roadmap)
 
 **Notes:**
 
