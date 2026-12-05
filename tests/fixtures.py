@@ -284,3 +284,53 @@ def create_jpeg_with_heic_extension(directory, filename='IMG_3494.HEIC',
         directory, filename, stored_size=stored_size, orientation=orientation,
         extra_exif={0x010F: 'Apple', 0x0110: 'iPhone 15 Pro'},
     )
+
+
+# EXIF GPS IFD pointer tag (0x8825)
+EXIF_GPS_IFD_TAG = 0x8825
+
+
+def create_oriented_heic_file(directory, filename='IMG_4101.HEIC',
+                              size=(200, 400), exif_orientation=6,
+                              with_gps=True):
+    """
+    Create a HEIC that looks like an iPhone portrait after libheif decoding:
+    the stored pixels are already upright (portrait, red top / blue bottom),
+    but the EXIF block still says Orientation=6.
+
+    Real iPhone HEICs record rotation in the HEIF container (``irot``) *and*
+    in EXIF. libheif applies ``irot`` while decoding, so if anything applied
+    the stale EXIF tag again the photo would come out sideways. This fixture
+    guards against that double rotation.
+
+    Args:
+        directory: Directory to save the file in
+        filename: Output filename
+        size: (width, height) of the upright pixels
+        exif_orientation: EXIF Orientation value to embed
+        with_gps: Embed a GPS IFD (for GPS-stripping tests)
+
+    Returns:
+        Path: Path to created file (requires pillow-heif)
+    """
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+
+    width, height = size
+    img = Image.new('RGB', (width, height), (0, 0, 255))
+    img.paste((255, 0, 0), (0, 0, width, height // 2))
+
+    exif = Image.Exif()
+    exif[EXIF_ORIENTATION_TAG] = exif_orientation
+    exif[0x010F] = 'Apple'
+    exif[0x0110] = 'iPhone 15 Pro'
+    if with_gps:
+        gps = exif.get_ifd(EXIF_GPS_IFD_TAG)
+        gps[1] = 'N'
+        gps[2] = (37.0, 46.0, 30.0)
+        gps[3] = 'W'
+        gps[4] = (122.0, 25.0, 10.0)
+
+    filepath = Path(directory) / filename
+    img.save(filepath, format='HEIF', quality=90, exif=exif)
+    return filepath

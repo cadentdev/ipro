@@ -8,7 +8,7 @@ ipro is a Python CLI tool for responsive image processing, designed for web deve
 
 **Main file:** `ipro.py` (single-file Python script, ~1400 lines)
 **Current version:** 1.7.0
-**Python requirement:** 3.8+
+**Python requirement:** 3.11+
 **Primary dependency:** Pillow (PIL), pillow-heif (for HEIF/HEIC support)
 
 ## Development Commands
@@ -35,7 +35,7 @@ python3 ipro.py resize photo.jpg --width 300,600 + convert --format webp
 
 ### Testing
 ```bash
-# Run all tests (445 total; 1 skips without the local DNG sample)
+# Run all tests (459 total; 1 skips without the local DNG sample)
 python -m pytest tests/ -v
 
 # Run specific test file
@@ -51,7 +51,7 @@ python -m pytest tests/test_info_cli.py::TestInfoCommandBasics::test_info_comman
 
 ### CI/CD
 - GitHub Actions runs tests automatically on PRs
-- Tests across Python 3.8, 3.9, 3.10, 3.11
+- Tests Python 3.11-3.15 on Linux; newest Python on macOS and Windows
 - Workflow: `.github/workflows/test.yml`
 
 ## Architecture
@@ -164,6 +164,7 @@ tests/
 ├── test_chain_helpers.py   # Unit tests for chain helpers
 ├── test_chain_cli.py       # CLI integration tests for chaining
 ├── test_cli_direct.py      # Direct CLI invocation tests
+├── test_heic.py            # HEIC through resize, convert and chains (#32)
 └── test_security.py        # Security-focused tests (25 tests)
 ```
 
@@ -181,7 +182,7 @@ tests/
 - **Rename command:** 100% coverage
 - **Command chaining:** 100% coverage
 - **Security tests:** 25 tests covering path traversal, symlinks, decompression bombs, size limits, GPS stripping
-- **Overall:** 445 total tests
+- **Overall:** 459 total tests
 
 ## PRD and Task Tracking
 
@@ -268,5 +269,5 @@ Avoid adding new dependencies unless absolutely necessary.
 - JPEG, PNG, WebP
 
 **Resize Command:**
-- Content-validated input (any Pillow-readable format)
+- Content-validated input: JPEG, MPO, HEIF/HEIC (`RESIZE_INPUT_FORMATS`)
 - JPEG output

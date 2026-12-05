@@ -8,11 +8,19 @@ on:
 
 jobs:
   test:
-    name: Run Tests
-    runs-on: ubuntu-latest
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        python-version: ['3.8', '3.9', '3.10', '3.11']
+        # Every supported Python version on Linux...
+        os: [ubuntu-latest]
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+        # ...and the newest one on macOS and Windows (#20)
+        include:
+          - os: macos-latest
+            python-version: '3.15'
+          - os: windows-latest
+            python-version: '3.15'
       fail-fast: false
 
     steps:
@@ -36,6 +44,7 @@ jobs:
 
     - name: Display test summary
       if: always()
+      shell: bash
       run: |
-        echo "Tests completed for Python ${{ matrix.python-version }}"
+        echo "Tests completed for Python ${{ matrix.python-version }} on ${{ matrix.os }}"
         python -m pytest tests/ --collect-only -q | tail -1

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **HEIC input for `resize`** (part of #32): `resize` now accepts HEIF/HEIC
+  files (content-detected) as well as JPEG and MPO, and writes `.jpg` outputs
+- **HEIC test coverage** (part of #32): new `tests/test_heic.py` runs HEIC
+  through `resize`, `convert` and chains, including a HEIC whose stale EXIF
+  Orientation tag must not cause a second rotation
+
+### Changed
+- **Python 3.11+ required** (closes #20): matches current Pillow and
+  pillow-heif. CI now tests Python 3.11 to 3.15 on Linux and the newest Python
+  on macOS and Windows
+
 ### Planned
 - Custom field selection for `ipro info` command
 - AVIF output format support
