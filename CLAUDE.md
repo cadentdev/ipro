@@ -35,7 +35,7 @@ python3 ipro.py resize photo.jpg --width 300,600 + convert --format webp
 
 ### Testing
 ```bash
-# Run all tests (459 total; 1 skips without the local DNG sample)
+# Run all tests (481 total; 1 skips without the local DNG sample)
 python -m pytest tests/ -v
 
 # Run specific test file
@@ -85,7 +85,10 @@ The CLI uses argparse subparsers for command routing:
 
 **Shared helpers:**
 - `validate_input_file(filepath)` - Validates file exists, checks size limit, warns on symlinks (line 213)
-- `validate_output_path(output_str, input_path)` - Rejects path traversal, null bytes, warns on absolute paths (line 139)
+- `validate_output_path(output_str, input_path)` - Rejects path traversal and null bytes (no warning for paths outside the input's folder, #30)
+- `refuse_source_overwrite(output_path, input_path, force)` - Exits if an output would overwrite its own source, unless `--force` (#25)
+- `is_beside_source(output_dir, input_path)` - True when writing into the source's own folder; resize then always adds `_{size}`
+- `validate_name_affix(value, option)` / `join_affix_values(argv)` - `--prefix`/`--suffix` validation, and `--suffix -web` → `--suffix=-web` before argparse (#31)
 - `resolve_output_dir(args_output, input_path)` - Output directory resolution with symlink check (line 183)
 - `ensure_rgb_for_jpeg(img)` - Converts RGBA/LA/P to RGB with white background (line 112)
 - `apply_exif_orientation(img)` - Bakes EXIF Orientation into pixels (`ImageOps.exif_transpose`). Call before measuring dimensions or dropping EXIF (#24)
@@ -165,6 +168,7 @@ tests/
 ├── test_chain_cli.py       # CLI integration tests for chaining
 ├── test_cli_direct.py      # Direct CLI invocation tests
 ├── test_heic.py            # HEIC through resize, convert and chains (#32)
+├── test_output_safety.py   # Source-overwrite guard, --prefix/--suffix (#25, #31, #30)
 └── test_security.py        # Security-focused tests (25 tests)
 ```
 
@@ -182,7 +186,7 @@ tests/
 - **Rename command:** 100% coverage
 - **Command chaining:** 100% coverage
 - **Security tests:** 25 tests covering path traversal, symlinks, decompression bombs, size limits, GPS stripping
-- **Overall:** 459 total tests
+- **Overall:** 481 total tests
 
 ## PRD and Task Tracking
 
@@ -192,9 +196,11 @@ tests/
 
 ## File Naming Convention
 
-Resized images use pattern: `{basename}_{size}.{ext}`
+Resized images use pattern: `{prefix}{basename}{suffix}_{size}.{ext}`
 - `photo.jpg` resized to 300px → `photo_300.jpg`
 - Size suffix represents the controlled dimension (width or height)
+- A single size in its own `resized-*`/custom folder drops `_{size}`; in the source's own folder it is always kept (#25)
+- No command may write over its own source unless `--force` (convert, rotate)
 
 ## Image Processing Details
 

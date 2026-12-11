@@ -9,7 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`resize --output .` destroyed the source image** (fixes #25): when resize
+  writes into the source's own folder it now always adds the `_{size}` suffix,
+  so the original is kept. `convert` and `rotate` refuse to write over their own
+  source file unless `--force` is given
+
+### Removed
+- **"Output path is outside the input file's directory tree" warning** (fixes
+  #30): writing to a separate folder is the safe pattern and no longer warns
+
 ### Added
+- **`--prefix` / `--suffix`** for `resize` and `convert` (fixes #31), e.g.
+  `--suffix -web` gives `photo-web.jpg`
+- **`--force`** for `convert` and `rotate`, to overwrite the source on purpose
 - **HEIC input for `resize`** (part of #32): `resize` now accepts HEIF/HEIC
   files (content-detected) as well as JPEG and MPO, and writes `.jpg` outputs
 - **HEIC test coverage** (part of #32): new `tests/test_heic.py` runs HEIC
