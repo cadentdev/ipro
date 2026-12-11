@@ -705,6 +705,8 @@ A single size written to its own `resized-*` folder keeps the plain name (`photo
 
 No command writes over its own source file. `convert` and `rotate` refuse with an error unless you pass `--force`.
 
+When you name a folder with `--output`, `resize`, `convert` and `rotate` also refuse to replace any file already there, so `convert photo.png --format jpeg --output .` won't clobber an unrelated `photo.jpg`. Pass `--force` to overwrite. Re-running into ipro's own default folders (`converted/`, `resized-*/`, `rotated/`) overwrites as before.
+
 ## Error Handling
 
 ipro provides clear error messages and appropriate exit codes:
