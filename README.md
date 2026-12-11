@@ -270,12 +270,27 @@ python3 ipro.py resize <file> --height <sizes> [options]
   - Directory for output images. When this is the source's own folder (e.g. `--output .`), outputs always get the `_{size}` suffix so the original is never overwritten
 - `--prefix <text>` / `--suffix <text>`
   - Add text before/after the basename, e.g. `--suffix -web` gives `photo-web.jpg`
+- `--long-edge <sizes>` (instead of `--width`/`--height`)
+  - Scale whichever side is longer, measured after EXIF orientation, so one value fits a mixed portrait/landscape batch. `--long-edge 2500` gives 2500x1875 for landscape and 1875x2500 for portrait. Never upscales. Default folder: `resized-2500long/`
+- `--max-size <size>` (e.g. `500KB`, `1.5MB`; KB = 1024 bytes)
+  - Picks the highest JPEG quality between `--min-quality` and `--quality` that fits the budget, and reports it: `✓ Created: photo.jpg (2500x1875, q74, 488 KB)`
+- `--min-quality <1-100>` (default: 70, only with `--max-size`)
+  - Quality floor. If a photo can't fit even at the floor, it's written at the floor with a warning instead of dropping into heavy artifacts
+- `--force`
+  - With `--output`, allow replacing files that already exist
 - `--help` / `-h`
   - Display usage information
 - `--version` / `-v`
   - Display version number
 
 ### Resize Examples
+
+```bash
+# Web exports for a mixed batch: 2500px long edge, under 500 KB each
+for f in *.HEIC *.jpg; do
+  ipro resize "$f" --long-edge 2500 --max-size 500KB --output web/
+done
+```
 
 #### Resize to Multiple Widths
 

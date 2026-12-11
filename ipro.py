@@ -12,6 +12,7 @@ from PIL import ImageOps
 from PIL.ExifTags import TAGS
 from PIL.TiffImagePlugin import IFDRational
 import os
+import re
 import json
 import math
 import io
@@ -74,7 +75,7 @@ def get_resize_dir_name(sizes, dimension):
     Multiple sizes: resized
     """
     if len(sizes) == 1:
-        suffix = 'w' if dimension == 'width' else 'h'
+        suffix = {'width': 'w', 'height': 'h', 'long': 'long'}[dimension]
         return f"resized-{sizes[0]}{suffix}"
     return "resized"
 
@@ -663,6 +664,83 @@ def parse_sizes(size_str):
 
 
 
+DEFAULT_MIN_QUALITY = 70  # --max-size quality floor (#29)
+
+_SIZE_UNITS = {'': 1, 'B': 1, 'K': 1024, 'KB': 1024, 'M': 1024 ** 2, 'MB': 1024 ** 2}
+
+
+def parse_file_size(text):
+    """Parse a file-size budget such as '500KB', '1.5MB' or '250000' to bytes.
+
+    KB and MB are binary (1024), matching the KB that ipro reports.
+    Raises ValueError for anything else, or for a size that is not positive.
+    """
+    match = re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*([A-Za-z]*)\s*', text or '')
+    if not match:
+        raise ValueError(f"invalid size: {text!r} (use e.g. 500KB or 1.5MB)")
+    number, unit = match.groups()
+    unit = unit.upper()
+    if unit not in _SIZE_UNITS:
+        raise ValueError(f"invalid size unit in {text!r} (use B, KB or MB)")
+    size = int(float(number) * _SIZE_UNITS[unit])
+    if size <= 0:
+        raise ValueError(f"size must be greater than zero: {text!r}")
+    return size
+
+
+def _encode_jpeg(img, quality):
+    buf = io.BytesIO()
+    img.save(buf, 'JPEG', quality=quality, optimize=True)
+    return buf.getvalue()
+
+
+def encode_jpeg_within_budget(img, max_bytes, max_quality, min_quality):
+    """Encode img as JPEG at the highest quality whose size fits max_bytes.
+
+    Searches qualities between min_quality and max_quality in memory
+    (binary search, about log2(range) encodes). If even min_quality does
+    not fit, returns the min_quality encoding.
+
+    Returns:
+        (data, quality, fits): JPEG bytes, the quality used, and whether
+        the result is within max_bytes.
+    """
+    best = _encode_jpeg(img, max_quality)
+    if len(best) <= max_bytes:
+        return best, max_quality, True
+    floor = _encode_jpeg(img, min_quality)
+    if len(floor) > max_bytes:
+        return floor, min_quality, False
+
+    lo, lo_data, hi = min_quality, floor, max_quality  # lo fits, hi does not
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        data = _encode_jpeg(img, mid)
+        if len(data) <= max_bytes:
+            lo, lo_data = mid, data
+        else:
+            hi = mid
+    return lo_data, lo, True
+
+
+def write_bytes_atomically(data, output_path):
+    """Write bytes to a temp file beside output_path, then move into place."""
+    output_path = Path(output_path)
+    fd, temp_name = tempfile.mkstemp(dir=str(output_path.parent),
+                                     prefix='.ipro_tmp_',
+                                     suffix=output_path.suffix)
+    try:
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(data)
+        os.replace(temp_name, output_path)
+    except BaseException:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
+
+
 def get_file_size_kb(filepath):
     """Get file size in KB."""
     return os.path.getsize(filepath) / 1024
@@ -1012,7 +1090,8 @@ def resize_output_filename(base_name, extension, size, preserve_filename):
 
 
 def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAULT_RESIZE_QUALITY,
-                 preserve_filename=False, prefix='', suffix=''):
+                 preserve_filename=False, prefix='', suffix='',
+                 max_size=None, min_quality=DEFAULT_MIN_QUALITY):
     """
     Resize an image to multiple sizes.
 
@@ -1025,6 +1104,9 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         preserve_filename: Omit the _{size} suffix (single size, own folder)
         prefix: Text to put before the basename (#31)
         suffix: Text to put after the basename, before any _{size} (#31)
+        max_size: Optional byte budget; picks the highest quality between
+            min_quality and quality that fits (#29)
+        min_quality: Quality floor for max_size
 
     Returns:
         List of created files with metadata
@@ -1075,12 +1157,23 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
                     continue
                 new_width = size
                 new_height = int((size / orig_width) * orig_height)
-            else:  # height
+            elif dimension == 'height':
                 if size > orig_height:
                     skipped_sizes.append((size, f"original is only {orig_height}px tall"))
                     continue
                 new_height = size
                 new_width = int((size / orig_height) * orig_width)
+            else:  # long edge (#28): scale whichever displayed side is longer
+                long_edge = max(orig_width, orig_height)
+                if size > long_edge:
+                    skipped_sizes.append((size, f"original's long edge is only {long_edge}px"))
+                    continue
+                if orig_width >= orig_height:
+                    new_width = size
+                    new_height = int((size / orig_width) * orig_height)
+                else:
+                    new_height = size
+                    new_width = int((size / orig_height) * orig_width)
 
             # Resize image using high-quality Lanczos resampling
             resized_img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
@@ -1100,7 +1193,15 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
             resized_img = ensure_rgb_for_jpeg(resized_img)
 
             # Save without EXIF data
-            resized_img.save(output_path, 'JPEG', quality=quality, optimize=True)
+            file_info = {}
+            if max_size:
+                data, used_quality, fits = encode_jpeg_within_budget(
+                    resized_img, max_size, max_quality=quality,
+                    min_quality=min_quality)
+                write_bytes_atomically(data, output_path)
+                file_info = {'quality': used_quality, 'over_budget': not fits}
+            else:
+                resized_img.save(output_path, 'JPEG', quality=quality, optimize=True)
 
             # Get file size
             file_size = get_file_size_kb(output_path)
@@ -1110,7 +1211,8 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
                 'filename': output_filename,
                 'width': new_width,
                 'height': new_height,
-                'size_kb': file_size
+                'size_kb': file_size,
+                **file_info,
             })
 
     return created_files, skipped_sizes
@@ -1368,9 +1470,17 @@ def cmd_resize(args):
         sys.exit(EXIT_UNSUPPORTED_FORMAT)
 
     # Determine dimension and sizes
+    long_edge = getattr(args, 'long_edge', None)
+    if long_edge and (args.width or args.height):
+        print("Error: --long-edge cannot be combined with --width or --height",
+              file=sys.stderr)
+        sys.exit(EXIT_INVALID_ARGS)
     if args.width and args.height:
         print("Error: Cannot specify both --width and --height", file=sys.stderr)
         sys.exit(EXIT_INVALID_ARGS)
+    elif long_edge:
+        dimension = 'long'
+        sizes = parse_sizes(long_edge)
     elif args.width:
         dimension = 'width'
         sizes = parse_sizes(args.width)
@@ -1378,7 +1488,7 @@ def cmd_resize(args):
         dimension = 'height'
         sizes = parse_sizes(args.height)
     else:
-        print("Error: Must specify either --width or --height", file=sys.stderr)
+        print("Error: Must specify --width, --height or --long-edge", file=sys.stderr)
         sys.exit(EXIT_INVALID_ARGS)
 
     # Validate quality
@@ -1388,6 +1498,25 @@ def cmd_resize(args):
 
     prefix = validate_name_affix(getattr(args, 'prefix', ''), 'prefix')
     suffix = validate_name_affix(getattr(args, 'suffix', ''), 'suffix')
+
+    # File-size budget (#29)
+    max_size = None
+    min_quality = getattr(args, 'min_quality', None)
+    if getattr(args, 'max_size', None):
+        try:
+            max_size = parse_file_size(args.max_size)
+        except ValueError as e:
+            print(f"Error: --max-size: {e}", file=sys.stderr)
+            sys.exit(EXIT_INVALID_ARGS)
+        if min_quality is None:
+            min_quality = min(DEFAULT_MIN_QUALITY, args.quality)
+        if not (1 <= min_quality <= args.quality):
+            print(f"Error: --min-quality must be between 1 and --quality "
+                  f"({args.quality}), got {min_quality}", file=sys.stderr)
+            sys.exit(EXIT_INVALID_ARGS)
+    elif min_quality is not None:
+        print("Error: --min-quality only applies with --max-size", file=sys.stderr)
+        sys.exit(EXIT_INVALID_ARGS)
 
     # Get image dimensions for output
     try:
@@ -1410,7 +1539,8 @@ def cmd_resize(args):
     preserve = len(sizes) == 1 and not is_beside_source(output_dir, input_path)
     base_name, extension = resize_name_parts(input_path, image_format,
                                              prefix, suffix)
-    limit = orig_width if dimension == 'width' else orig_height
+    limit = {'width': orig_width, 'height': orig_height,
+             'long': max(orig_width, orig_height)}[dimension]
     planned = [output_dir / resize_output_filename(base_name, extension, size,
                                                    preserve)
                for size in sizes if size <= limit]
@@ -1431,6 +1561,8 @@ def cmd_resize(args):
             preserve_filename=preserve,
             prefix=prefix,
             suffix=suffix,
+            max_size=max_size,
+            min_quality=min_quality,
         )
     except OSError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -1438,9 +1570,16 @@ def cmd_resize(args):
 
     # Print results
     for file_info in created_files:
+        quality_note = (f"q{file_info['quality']}, "
+                        if 'quality' in file_info else "")
         print(f"✓ Created: {file_info['filename']} "
               f"({file_info['width']}x{file_info['height']}, "
-              f"{file_info['size_kb']:.0f} KB)")
+              f"{quality_note}{file_info['size_kb']:.0f} KB)")
+        if file_info.get('over_budget'):
+            print(f"⚠ {file_info['filename']}: {file_info['size_kb']:.0f} KB at "
+                  f"q{file_info['quality']} is over the {max_size / 1024:.0f} KB "
+                  f"budget (--min-quality {min_quality} is the floor)",
+                  file=sys.stderr)
 
     # Print warnings for skipped sizes
     if skipped_sizes:
@@ -1841,11 +1980,22 @@ def _add_resize_parser(subparsers):
                                help='Comma-separated list of target widths (e.g., 300,600,900)')
     resize_parser.add_argument('--height', type=str,
                                help='Comma-separated list of target heights (e.g., 400,800)')
+    resize_parser.add_argument('--long-edge', type=str,
+                               help='Comma-separated sizes for the longer side, portrait or '
+                                    'landscape (e.g., 2500)')
     resize_parser.add_argument('file', help='Path to input image file')
     resize_parser.add_argument('--output', default=None,
                                help='Output directory (default: resized-{size}{w|h}/ or resized/)')
     resize_parser.add_argument('--quality', type=int, default=DEFAULT_RESIZE_QUALITY,
-                               help=f'JPEG quality 1-100 (default: {DEFAULT_RESIZE_QUALITY})')
+                               help=f'JPEG quality 1-100 (default: {DEFAULT_RESIZE_QUALITY}); '
+                                    'the ceiling when --max-size is set')
+    resize_parser.add_argument('--max-size', default=None,
+                               help='File-size budget per output, e.g. 500KB or 1.5MB '
+                                    '(KB = 1024 bytes); picks the highest quality that fits')
+    resize_parser.add_argument('--min-quality', type=int, default=None,
+                               help=f'Lowest quality --max-size may use (default: '
+                                    f'{DEFAULT_MIN_QUALITY}); if it still does not fit, '
+                                    'the file is written at this quality with a warning')
     _add_affix_arguments(resize_parser)
     _add_force_argument(resize_parser)
     resize_parser.set_defaults(func=cmd_resize)

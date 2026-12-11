@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (resize)
+- **`--long-edge`** (fixes #28): size the longer side, portrait or landscape,
+  after EXIF orientation. Never upscales; default folder `resized-{N}long/`
+- **`--max-size` / `--min-quality`** (fixes #29): pick the highest JPEG
+  quality (between `--min-quality`, default 70, and `--quality`) that fits a
+  file-size budget such as `500KB`. Encodes in memory with a binary search and
+  writes once. The chosen quality is shown (`q74`); if the floor still doesn't
+  fit, the file is written at the floor with a warning
+- **`--force`** for `resize`
+
 ### Fixed
 - **`resize --output .` destroyed the source image** (fixes #25): when resize
   writes into the source's own folder it now always adds the `_{size}` suffix,
