@@ -340,7 +340,7 @@ done
 - **`ipro info` / `ipro convert`:**
   - Unsupported or unreadable image format → `Error: Unsupported or unreadable image format: <path>`.
 - **`ipro resize`:**
-  - Unsupported format (non-JPEG input) → `Error: Unsupported format. This version of resize supports JPEG only.`
+  - Unsupported format (not JPEG, MPO or HEIF/HEIC) → `Error: Unsupported format. Resize supports JPEG, MPO and HEIF/HEIC formats.`
   - Invalid quality value → `Error: Quality must be between 1-100`.
   - Both width and height specified → `Error: Cannot specify both --width and --height`.
 
@@ -399,7 +399,7 @@ Successfully created 4 images from photo.jpg
 
 ### 5.2 Compatibility
 - **Operating Systems:** macOS, Linux, Windows
-- **Python Version:** Python 3.8+
+- **Python Version:** Python 3.11+
 - **Dependencies:** Pillow (PIL) library only
 
 ### 5.3 Reliability

@@ -78,6 +78,9 @@ def get_resize_dir_name(sizes, dimension):
         return f"resized-{sizes[0]}{suffix}"
     return "resized"
 
+# Input formats (content-detected) that resize accepts. Output is always JPEG.
+RESIZE_INPUT_FORMATS = ('JPEG', 'MPO', 'HEIF')
+
 # Supported output formats for convert command
 SUPPORTED_OUTPUT_FORMATS = {
     'jpeg': '.jpg',
@@ -942,6 +945,10 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         raise OSError(f"Cannot read image: {input_path} ({e})") from e
 
     with img:
+        # Remember the source format: exif_transpose returns a new image
+        # whose .format is None
+        source_format = img.format
+
         # Bake EXIF orientation into pixels before measuring or stripping
         # metadata, so outputs are upright and the size constraint lands on
         # the displayed axis (#24)
@@ -954,9 +961,14 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Get base name and extension
+        # Get base name and extension. Output is always JPEG, so keep the
+        # source extension only when the source is already JPEG-based
+        # (e.g. .JPG, .jpeg, .MPO); a HEIC source gets .jpg (#32)
         base_name = input_path.stem
-        extension = input_path.suffix
+        if source_format in ('JPEG', 'MPO'):
+            extension = input_path.suffix
+        else:
+            extension = '.jpg'
 
         created_files = []
         skipped_sizes = []
@@ -1257,11 +1269,11 @@ def cmd_resize(args):
     """Handle the resize subcommand."""
     input_path = validate_input_file(args.file)
 
-    # Validate it's a JPEG or MPO (content-based check)
+    # Validate it's a JPEG, MPO or HEIF/HEIC (content-based check)
     image_format = get_image_format(input_path)
-    if image_format not in ('JPEG', 'MPO'):
-        print(f"Error: Unsupported format. Resize supports JPEG and MPO formats.", file=sys.stderr)
-        print(f"Supported extensions: .jpg, .jpeg, .JPG, .JPEG, .MPO", file=sys.stderr)
+    if image_format not in RESIZE_INPUT_FORMATS:
+        print(f"Error: Unsupported format. Resize supports JPEG, MPO and HEIF/HEIC formats.", file=sys.stderr)
+        print(f"Supported extensions: .jpg, .jpeg, .JPG, .JPEG, .MPO, .heic, .HEIC, .heif", file=sys.stderr)
         sys.exit(EXIT_UNSUPPORTED_FORMAT)
 
     # Determine dimension and sizes
