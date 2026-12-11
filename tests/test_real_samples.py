@@ -53,6 +53,7 @@ def upright_size(path):
 class TestSamplesArePresent:
     @pytest.mark.parametrize("name,fmt,upright", [
         pytest.param("IMG_0721.HEIC", "HEIF", (4032, 3024), marks=needs_heif),
+        pytest.param("IMG_0658.HEIC", "HEIF", (4284, 5712), marks=needs_heif),
         pytest.param("landscape.heic", "HEIF", (320, 240), marks=needs_heif),
         ("landscape.jpg", "JPEG", (320, 240)),
         ("landscape.png", "PNG", (320, 240)),
@@ -78,6 +79,30 @@ class TestRealHeic:
         assert result.returncode == 0, result.stderr
         assert "4032x3024" in result.stdout
         assert "iPhone 17 Pro Max" in result.stdout
+
+    @pytest.mark.parametrize("name", ["IMG_0658.HEIC", "portrait.heic"])
+    def test_portrait_heic_carries_irot_rotation(self, name):
+        """Portrait HEICs are stored sideways; the container rotates them."""
+        with Image.open(DATA / name) as img:
+            assert img.info.get("original_orientation") == 6
+            assert img.width < img.height
+
+    def test_convert_portrait_heic_strip_exif_stays_upright(self, sample):
+        src = sample("portrait.heic")
+        result = run_ipro("convert", src, "--format", "jpeg", "--strip-exif")
+        assert result.returncode == 0, result.stderr
+        with Image.open(find_output(src.parent, "portrait.jpg")) as img:
+            assert img.size == (240, 320)
+            assert GPS_IFD not in img.getexif()
+
+    def test_chain_real_portrait_heic_stays_upright(self, sample):
+        """Full-size real portrait through convert --strip-exif + resize."""
+        src = sample("IMG_0658.HEIC")
+        result = run_ipro("convert", src, "--format", "jpeg", "--strip-exif", "+",
+                          "resize", "--width", "300")
+        assert result.returncode == 0, result.stderr
+        sizes = sorted(Image.open(m).size for m in src.parent.rglob("IMG_0658*.jpg"))
+        assert sizes == [(300, 400), (4284, 5712)]
 
     def test_convert_heic_to_jpeg_strips_gps_keeps_exif(self, sample):
         src = sample("landscape.heic")
