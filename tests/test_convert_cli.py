@@ -331,22 +331,42 @@ class TestConvertOutputMessages:
         assert 'square.png' in combined or 'created' in combined.lower()
 
     def test_overwrite_warning(self, sample_square_image, temp_dir):
-        """Test warning when overwriting existing file."""
-        output_dir = temp_dir / "converted"
-        output_dir.mkdir(parents=True)
+        """Re-running into ipro's default folder overwrites with a warning."""
+        output_dir = sample_square_image.parent / "converted"
+        output_dir.mkdir(parents=True, exist_ok=True)
 
         # Create existing file
         existing = output_dir / "square.png"
         existing.write_text("existing")
 
         exit_code, stdout, stderr = run_ipro_convert(
-            sample_square_image, '--format', 'png', '--output', str(output_dir)
+            sample_square_image, '--format', 'png'
         )
 
         assert exit_code == 0
-        # File should be overwritten
-        assert existing.exists()
+        assert "Overwriting" in stderr
         # Should be actual image now
+        with Image.open(existing) as img:
+            assert img.format == "PNG"
+
+    def test_overwrite_in_named_output_needs_force(self, sample_square_image, temp_dir):
+        """In a folder the user named, an existing file needs --force (#31)."""
+        output_dir = temp_dir / "web"
+        output_dir.mkdir(parents=True)
+        existing = output_dir / "square.png"
+        existing.write_text("existing")
+
+        exit_code, stdout, stderr = run_ipro_convert(
+            sample_square_image, '--format', 'png', '--output', str(output_dir)
+        )
+        assert exit_code == 2
+        assert existing.read_text() == "existing"
+
+        exit_code, stdout, stderr = run_ipro_convert(
+            sample_square_image, '--format', 'png', '--output', str(output_dir),
+            '--force'
+        )
+        assert exit_code == 0
         with Image.open(existing) as img:
             assert img.format == "PNG"
 

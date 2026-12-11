@@ -246,18 +246,102 @@ def validate_output_path(output_str, input_path):
             print("Error: Output path contains '..' traversal components", file=sys.stderr)
             sys.exit(EXIT_INVALID_ARGS)
 
-    resolved = raw_path.resolve()
+    # Writing outside the input's folder is allowed without comment: it is
+    # the safe pattern that keeps outputs away from sources (#30)
+    return raw_path.resolve()
 
-    # Warn (but don't block) if absolute path is outside input's parent tree
-    if raw_path.is_absolute():
-        input_parent = input_path.resolve().parent
+
+def save_image_atomically(img, output_path, **save_kwargs):
+    """Save img to a temp file beside output_path, then move it into place.
+
+    A failed save never leaves a partial file at output_path, and never
+    destroys what was there before. That matters when output_path is the
+    source itself (--force).
+    """
+    output_path = Path(output_path)
+    fd, temp_name = tempfile.mkstemp(dir=str(output_path.parent),
+                                     prefix='.ipro_tmp_',
+                                     suffix=output_path.suffix)
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        img.save(temp_path, **save_kwargs)
+        os.replace(temp_path, output_path)
+    except BaseException:
         try:
-            resolved.relative_to(input_parent)
-        except ValueError:
-            print(f"Warning: Output path '{output_str}' is outside the input file's directory tree",
-                  file=sys.stderr)
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
 
-    return resolved
+
+def _same_path(a, b):
+    """True if two paths name the same file or directory.
+
+    Compares resolved paths, then falls back to os.path.samefile so that
+    case-only differences on case-insensitive filesystems still match.
+    """
+    a, b = Path(a), Path(b)
+    if a.resolve() == b.resolve():
+        return True
+    try:
+        return a.exists() and b.exists() and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def is_beside_source(output_dir, input_path):
+    """True if output_dir is the folder that holds input_path."""
+    return _same_path(output_dir, Path(input_path).parent)
+
+
+def refuse_existing_overwrite(output_paths, explicit_output, force=False):
+    """Exit if an output in a user-chosen --output folder already exists (#31).
+
+    ipro's own default folders (converted/, resized-*/, rotated/) are
+    overwritten on re-runs as before; a folder the user named may hold
+    unrelated files, so overwriting there needs --force.
+    """
+    if force or not explicit_output:
+        return
+    existing = [Path(p) for p in output_paths if Path(p).exists()]
+    if not existing:
+        return
+    for path in existing:
+        print(f"Error: Output file already exists: {path}", file=sys.stderr)
+    print("Choose another --output folder, add --prefix/--suffix, "
+          "or pass --force to overwrite.", file=sys.stderr)
+    sys.exit(EXIT_INVALID_ARGS)
+
+
+def refuse_source_overwrite(output_path, input_path, force=False):
+    """Exit with an error if output_path is the input file itself (#25).
+
+    Writing a derivative over its own source destroys the original, so this
+    is refused unless the user passes --force.
+    """
+    if force or not _same_path(output_path, input_path):
+        return
+    print(f"Error: Output path is the same as the input ({Path(input_path).name}).",
+          file=sys.stderr)
+    print("Use a different --output directory, add --prefix/--suffix, "
+          "or pass --force to overwrite the original.", file=sys.stderr)
+    sys.exit(EXIT_INVALID_ARGS)
+
+
+def validate_name_affix(value, option):
+    """Validate a --prefix/--suffix value and return it ('' when unset).
+
+    Affixes become part of a filename, so path separators, null bytes and
+    '.'/'..' are rejected.
+    """
+    if not value:
+        return ''
+    if any(c in value for c in ('/', '\\', '\x00')) or value in ('.', '..'):
+        print(f"Error: --{option} must be plain filename text "
+              f"(no '/', '\\', '..' or null bytes): {value!r}", file=sys.stderr)
+        sys.exit(EXIT_INVALID_ARGS)
+    return value
 
 
 def resolve_output_dir(args_output, input_path, default_dir_name):
@@ -464,7 +548,7 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Save the image
-            img.save(output_path, **save_kwargs)
+            save_image_atomically(img, output_path, **save_kwargs)
 
         return True
 
@@ -473,12 +557,8 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
               "possible decompression bomb", file=sys.stderr)
         return False
     except Exception:
-        # Clean up partial output files if they were created
-        try:
-            if output_path.exists():
-                output_path.unlink()
-        except OSError:
-            pass
+        # save_image_atomically never leaves a partial output behind, and a
+        # failed write over the source (--force) leaves the source intact
         return False
 
 
@@ -559,15 +639,7 @@ def rotate_image(source_path, output_path, degrees, quality=DEFAULT_ROTATE_QUALI
                     save_kwargs['exif'] = exif_data
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            img.save(output_path, **save_kwargs)
-        except Exception:
-            try:
-                if output_path.exists():
-                    output_path.unlink()
-            except OSError:
-                pass
-            raise
+        save_image_atomically(img, output_path, **save_kwargs)
 
         return img.size
 
@@ -919,7 +991,28 @@ def get_image_info(filepath):
     }
 
 
-def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAULT_RESIZE_QUALITY, preserve_filename=False):
+def resize_name_parts(input_path, source_format, prefix='', suffix=''):
+    """Return (base_name, extension) for resize outputs.
+
+    Output is always JPEG, so the source extension is kept only when the
+    source is already JPEG-based (.JPG, .jpeg, .MPO); HEIC gets .jpg (#32).
+    """
+    input_path = Path(input_path)
+    base_name = f"{prefix}{input_path.stem}{suffix}"
+    if source_format in ('JPEG', 'MPO'):
+        return base_name, input_path.suffix
+    return base_name, '.jpg'
+
+
+def resize_output_filename(base_name, extension, size, preserve_filename):
+    """Filename for one resize output: {base}{ext} or {base}_{size}{ext}."""
+    if preserve_filename:
+        return f"{base_name}{extension}"
+    return f"{base_name}_{size}{extension}"
+
+
+def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAULT_RESIZE_QUALITY,
+                 preserve_filename=False, prefix='', suffix=''):
     """
     Resize an image to multiple sizes.
 
@@ -929,6 +1022,9 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         sizes: List of target sizes
         dimension: 'width' or 'height'
         quality: JPEG quality (1-100)
+        preserve_filename: Omit the _{size} suffix (single size, own folder)
+        prefix: Text to put before the basename (#31)
+        suffix: Text to put after the basename, before any _{size} (#31)
 
     Returns:
         List of created files with metadata
@@ -964,11 +1060,8 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         # Get base name and extension. Output is always JPEG, so keep the
         # source extension only when the source is already JPEG-based
         # (e.g. .JPG, .jpeg, .MPO); a HEIC source gets .jpg (#32)
-        base_name = input_path.stem
-        if source_format in ('JPEG', 'MPO'):
-            extension = input_path.suffix
-        else:
-            extension = '.jpg'
+        base_name, extension = resize_name_parts(input_path, source_format,
+                                                 prefix, suffix)
 
         created_files = []
         skipped_sizes = []
@@ -993,10 +1086,8 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
             resized_img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
 
             # Prepare output filename
-            if preserve_filename:
-                output_filename = f"{base_name}{extension}"
-            else:
-                output_filename = f"{base_name}_{size}{extension}"
+            output_filename = resize_output_filename(
+                base_name, extension, size, preserve_filename)
             output_path = output_dir / output_filename
 
             # Refuse to write through a symlink output path
@@ -1295,6 +1386,9 @@ def cmd_resize(args):
         print("Error: Quality must be between 1-100", file=sys.stderr)
         sys.exit(EXIT_INVALID_ARGS)
 
+    prefix = validate_name_affix(getattr(args, 'prefix', ''), 'prefix')
+    suffix = validate_name_affix(getattr(args, 'suffix', ''), 'suffix')
+
     # Get image dimensions for output
     try:
         with Image.open(input_path) as img:
@@ -1312,6 +1406,17 @@ def cmd_resize(args):
     print(f"Output directory: {output_dir}")
     print()
 
+    # Refuse to clobber existing files in a folder the user named (#31)
+    preserve = len(sizes) == 1 and not is_beside_source(output_dir, input_path)
+    base_name, extension = resize_name_parts(input_path, image_format,
+                                             prefix, suffix)
+    limit = orig_width if dimension == 'width' else orig_height
+    planned = [output_dir / resize_output_filename(base_name, extension, size,
+                                                   preserve)
+               for size in sizes if size <= limit]
+    refuse_existing_overwrite(planned, args.output,
+                              force=getattr(args, 'force', False))
+
     # Process the image
     try:
         created_files, skipped_sizes = resize_image(
@@ -1320,7 +1425,12 @@ def cmd_resize(args):
             sizes,
             dimension=dimension,
             quality=args.quality,
-            preserve_filename=(len(sizes) == 1),
+            # A single size keeps the plain name only in a folder of its own.
+            # Beside the source, the _{size} suffix keeps the original from
+            # being overwritten (#25, #31)
+            preserve_filename=preserve,
+            prefix=prefix,
+            suffix=suffix,
         )
     except OSError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -1489,8 +1599,14 @@ def cmd_convert(args):
     # Determine output path
     output_dir = resolve_output_dir(args.output, input_path, "converted")
     target_ext = get_target_extension(args.format)
-    output_filename = input_path.stem + target_ext
+    prefix = validate_name_affix(getattr(args, 'prefix', ''), 'prefix')
+    suffix = validate_name_affix(getattr(args, 'suffix', ''), 'suffix')
+    output_filename = f"{prefix}{input_path.stem}{suffix}{target_ext}"
     output_path = output_dir / output_filename
+
+    refuse_source_overwrite(output_path, input_path, force=getattr(args, 'force', False))
+    refuse_existing_overwrite([output_path], args.output,
+                              force=getattr(args, 'force', False))
 
     # Check if output file already exists
     if output_path.exists():
@@ -1589,6 +1705,10 @@ def cmd_rotate(args):
     output_dir = resolve_output_dir(args.output, input_path, "rotated")
     output_path = output_dir / input_path.name
 
+    refuse_source_overwrite(output_path, input_path, force=getattr(args, 'force', False))
+    refuse_existing_overwrite([output_path], args.output,
+                              force=getattr(args, 'force', False))
+
     if output_path.exists():
         print(f"Warning: Overwriting existing file: {output_path}", file=sys.stderr)
 
@@ -1673,6 +1793,41 @@ def _add_info_parser(subparsers):
     info_parser.set_defaults(func=cmd_info)
 
 
+AFFIX_OPTIONS = ('--prefix', '--suffix')
+
+
+def join_affix_values(argv):
+    """Join '--suffix -web' into '--suffix=-web' before argparse sees it.
+
+    Affixes such as '-web' start with a dash, which argparse would otherwise
+    read as an unknown option.
+    """
+    joined = []
+    i = 0
+    while i < len(argv):
+        if argv[i] in AFFIX_OPTIONS and i + 1 < len(argv):
+            joined.append(f"{argv[i]}={argv[i + 1]}")
+            i += 2
+        else:
+            joined.append(argv[i])
+            i += 1
+    return joined
+
+
+def _add_affix_arguments(parser):
+    """Add --prefix/--suffix output naming options (#31)."""
+    parser.add_argument('--prefix', default='',
+                        help="Text to add before the output basename (e.g. 'blog-')")
+    parser.add_argument('--suffix', default='',
+                        help="Text to add after the output basename (e.g. '-web')")
+
+
+def _add_force_argument(parser):
+    """Add --force, which allows overwriting the source file (#25)."""
+    parser.add_argument('--force', action='store_true',
+                        help='Allow overwriting existing files, including the source')
+
+
 def _add_resize_parser(subparsers):
     """Add the resize subcommand parser."""
     resize_parser = subparsers.add_parser(
@@ -1691,6 +1846,8 @@ def _add_resize_parser(subparsers):
                                help='Output directory (default: resized-{size}{w|h}/ or resized/)')
     resize_parser.add_argument('--quality', type=int, default=DEFAULT_RESIZE_QUALITY,
                                help=f'JPEG quality 1-100 (default: {DEFAULT_RESIZE_QUALITY})')
+    _add_affix_arguments(resize_parser)
+    _add_force_argument(resize_parser)
     resize_parser.set_defaults(func=cmd_resize)
 
 
@@ -1728,6 +1885,8 @@ def _add_convert_parser(subparsers):
                                 help=f'JPEG quality 1-100 (default: {DEFAULT_CONVERT_QUALITY})')
     convert_parser.add_argument('--strip-exif', action='store_true',
                                 help='Remove EXIF metadata from output (image stays upright)')
+    _add_affix_arguments(convert_parser)
+    _add_force_argument(convert_parser)
     convert_parser.set_defaults(func=cmd_convert)
 
 
@@ -1771,6 +1930,7 @@ def _add_rotate_parser(subparsers):
     rotate_parser.add_argument('--strip-exif', action='store_true',
                                help='Remove all EXIF metadata from output '
                                     '(by default EXIF is kept, GPS data is stripped)')
+    _add_force_argument(rotate_parser)
     rotate_parser.set_defaults(func=cmd_rotate)
 
 
@@ -1810,7 +1970,7 @@ def _execute_chain(segments):
                 # Build full args: subcommand_name + input_file + remaining_args
                 full_segment = [segment[0], input_file] + segment[1:]
                 try:
-                    args = parser.parse_args(full_segment)
+                    args = parser.parse_args(join_affix_values(full_segment))
                 except SystemExit as e:
                     sys.exit(e.code)
                 if not args.command:
@@ -1826,7 +1986,7 @@ def _execute_chain(segments):
         else:
             # First command: parse normally
             try:
-                args = parser.parse_args(segment)
+                args = parser.parse_args(join_affix_values(segment))
             except SystemExit as e:
                 sys.exit(e.code)
             if not args.command:
@@ -1854,7 +2014,7 @@ def _main_impl():
     if len(segments) == 1:
         # Single command (no chain) - use standard argparse flow
         parser = _create_parser()
-        args = parser.parse_args()
+        args = parser.parse_args(join_affix_values(sys.argv[1:]))
 
         # If no command specified, show help
         if not args.command:

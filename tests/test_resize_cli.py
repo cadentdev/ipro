@@ -236,7 +236,8 @@ class TestResizeValidation:
 
         # Test maximum
         exit_code, stdout, stderr = run_ipro_resize(
-            img_path, '--width', '300', '--quality', '100', '--output', str(output_dir)
+            img_path, '--width', '300', '--quality', '100', '--output', str(output_dir),
+            '--force',  # second run writes the same file into a named folder (#31)
         )
         assert exit_code == 0
 

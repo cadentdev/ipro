@@ -61,15 +61,13 @@ class TestOutputPathTraversal:
             validate_output_path("/tmp/output\x00evil", sample_square_image)
         assert exc_info.value.code == EXIT_INVALID_ARGS
 
-    def test_warns_on_absolute_outside_tree(self, sample_square_image, capsys):
-        """Absolute path outside input's parent tree produces a warning."""
-        # This should succeed but warn. Build the path from the temp dir so
-        # it is absolute on Windows too ("/tmp/..." has no drive letter).
+    def test_absolute_outside_tree_is_allowed_quietly(self, sample_square_image, capsys):
+        """Absolute path outside input's parent tree is allowed without a
+        warning: writing elsewhere is the safe pattern (#30)."""
         outside = Path(tempfile.gettempdir()).resolve() / "ipro_test_output"
         result = validate_output_path(str(outside), sample_square_image)
         captured = capsys.readouterr()
-        assert "Warning" in captured.err
-        assert "outside" in captured.err.lower()
+        assert captured.err == ""
         assert result == outside.resolve()
 
     def test_allows_relative_safe_path(self, sample_square_image):

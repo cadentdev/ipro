@@ -9,7 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`resize --output .` destroyed the source image** (fixes #25): when resize
+  writes into the source's own folder it now always adds the `_{size}` suffix,
+  so the original is kept. `convert` and `rotate` refuse to write over their own
+  source file unless `--force` is given
+
+### Removed
+- **"Output path is outside the input file's directory tree" warning** (fixes
+  #30): writing to a separate folder is the safe pattern and no longer warns
+
 ### Added
+- **`--prefix` / `--suffix`** for `resize` and `convert` (fixes #31), e.g.
+  `--suffix -web` gives `photo-web.jpg`
+- **No silent overwrites in a folder you name** (#31): with `--output`,
+  `resize`, `convert` and `rotate` refuse to replace an existing file unless
+  `--force` is given. Re-runs into ipro's own default folders (`converted/`,
+  `resized-*/`, `rotated/`) still overwrite as before
+- **`--force`** for `resize`, `convert` and `rotate`, to overwrite on purpose.
+  Outputs are written to a temp file and moved into place, so a failed write
+  never deletes the source
 - **HEIC input for `resize`** (part of #32): `resize` now accepts HEIF/HEIC
   files (content-detected) as well as JPEG and MPO, and writes `.jpg` outputs
 - **HEIC test coverage** (part of #32): new `tests/test_heic.py` runs HEIC

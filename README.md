@@ -266,8 +266,10 @@ python3 ipro.py resize <file> --height <sizes> [options]
 
 - `--quality <1-100>` (default: 90)
   - JPEG compression quality
-- `--output <directory>` (default: `output/` next to source file)
-  - Directory for output images
+- `--output <directory>` (default: `resized-{size}w/`, `resized-{size}h/` or `resized/` next to source file)
+  - Directory for output images. When this is the source's own folder (e.g. `--output .`), outputs always get the `_{size}` suffix so the original is never overwritten
+- `--prefix <text>` / `--suffix <text>`
+  - Add text before/after the basename, e.g. `--suffix -web` gives `photo-web.jpg`
 - `--help` / `-h`
   - Display usage information
 - `--version` / `-v`
@@ -351,8 +353,10 @@ python3 ipro.py convert <file> --format <format> [options]
 **Optional:**
 
 - `--quality <1-100>` (default: 80): Quality for lossy formats
-- `--output <directory>` (default: `output/` next to source file): Output directory
+- `--output <directory>` (default: `converted/` next to source file): Output directory
 - `--strip-exif`: Remove EXIF metadata from output
+- `--prefix <text>` / `--suffix <text>`: Add text before/after the basename, e.g. `--suffix -web` gives `photo-web.webp`
+- `--force`: Allow the output to overwrite the source file (otherwise refused, e.g. `convert photo.jpg --format jpeg --output .`)
 
 ### Convert Examples
 
@@ -446,6 +450,7 @@ python3 ipro.py rotate <file> --degrees <90|180|270> [options]
 - `--quality <1-100>` (default: 90): Quality for JPEG/WebP output
 - `--output <directory>` (default: `rotated/` next to source file): Output directory
 - `--strip-exif`: Remove EXIF metadata from output (GPS is always stripped)
+- `--force`: Allow the output to overwrite the source file (otherwise `--output .` is refused)
 
 EXIF orientation is applied before rotating, so `--degrees` is relative to how the image is displayed. Other formats (HEIC, TIFF, BMP, ...) can be converted first: `ipro convert photo.heic --format jpeg + rotate --degrees 90`.
 
@@ -693,6 +698,14 @@ ipro uses a simple, predictable naming pattern:
 - `banner.JPG` at 1200px → `banner_1200.JPG`
 
 The size suffix represents the dimension specified (width or height) in pixels.
+
+A single size written to its own `resized-*` folder keeps the plain name (`photo.jpg`). Written into the source's own folder, it always gets the size suffix, so `ipro resize photo.jpg --width 400 --output .` creates `photo_400.jpg` beside the untouched original.
+
+`--prefix` and `--suffix` (resize and convert) wrap the basename: `--prefix blog- --suffix -web` at 300px gives `blog-photo-web_300.jpg`.
+
+No command writes over its own source file. `convert` and `rotate` refuse with an error unless you pass `--force`.
+
+When you name a folder with `--output`, `resize`, `convert` and `rotate` also refuse to replace any file already there, so `convert photo.png --format jpeg --output .` won't clobber an unrelated `photo.jpg`. Pass `--force` to overwrite. Re-running into ipro's own default folders (`converted/`, `resized-*/`, `rotated/`) overwrites as before.
 
 ## Error Handling
 
