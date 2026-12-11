@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes once. The chosen quality is shown (`q74`); if the floor still doesn't
   fit, the file is written at the floor with a warning
 - **`--force`** for `resize`
+- **`--keep-gps`** for `convert` and `rotate`: keep the GPS location that is
+  stripped by default. `convert` already told users to use this flag, but it
+  did not exist
 
 ### Fixed
 - **`resize --output .` destroyed the source image** (fixes #25): when resize

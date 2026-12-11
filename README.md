@@ -372,6 +372,7 @@ python3 ipro.py convert <file> --format <format> [options]
 - `--strip-exif`: Remove EXIF metadata from output
 - `--prefix <text>` / `--suffix <text>`: Add text before/after the basename, e.g. `--suffix -web` gives `photo-web.webp`
 - `--force`: Allow the output to overwrite the source file (otherwise refused, e.g. `convert photo.jpg --format jpeg --output .`)
+- `--keep-gps`: Keep GPS location in the preserved EXIF (stripped by default for privacy; ignored with `--strip-exif`)
 
 ### Convert Examples
 
@@ -464,8 +465,9 @@ python3 ipro.py rotate <file> --degrees <90|180|270> [options]
 
 - `--quality <1-100>` (default: 90): Quality for JPEG/WebP output
 - `--output <directory>` (default: `rotated/` next to source file): Output directory
-- `--strip-exif`: Remove EXIF metadata from output (GPS is always stripped)
+- `--strip-exif`: Remove EXIF metadata from output (GPS is stripped unless `--keep-gps`)
 - `--force`: Allow the output to overwrite the source file (otherwise `--output .` is refused)
+- `--keep-gps`: Keep GPS location in the preserved EXIF (stripped by default)
 
 EXIF orientation is applied before rotating, so `--degrees` is relative to how the image is displayed. Other formats (HEIC, TIFF, BMP, ...) can be converted first: `ipro convert photo.heic --format jpeg + rotate --degrees 90`.
 
