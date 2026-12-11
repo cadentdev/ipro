@@ -21,6 +21,7 @@ python3 ipro.py info <file> [--json|--short] [--exif|--exif-all]
 # Resize command - generate multiple image sizes
 python3 ipro.py resize <file> --width <sizes> [--quality 90] [--output dir/]
 python3 ipro.py resize <file> --height <sizes> [--quality 90] [--output dir/]
+python3 ipro.py resize <file> --long-edge 2500 [--max-size 500KB] [--min-quality 70]
 
 # Convert command - change image format
 python3 ipro.py convert <file> --format jpeg [--quality 80] [--strip-exif]
@@ -35,7 +36,7 @@ python3 ipro.py resize photo.jpg --width 300,600 + convert --format webp
 
 ### Testing
 ```bash
-# Run all tests (513 total; 1 skips without the local DNG sample)
+# Run all tests (548 total; 1 skips without the local DNG sample)
 python -m pytest tests/ -v
 
 # Run specific test file
@@ -119,6 +120,9 @@ The CLI uses argparse subparsers for command routing:
 **Image resizing (`resize` command):**
 - `resize_image(input_path, output_dir, sizes, dimension, quality)` - Core resize logic (line 735)
 - `parse_sizes(size_str)` - Parses comma-separated size list, enforces MAX_SIZES_COUNT (line 393)
+- Dimensions: `width`, `height`, or `long` (`--long-edge`, #28: scales the longer displayed side)
+- `parse_file_size(text)` - `500KB`/`1.5MB`/bytes → bytes (binary KB, matches reported KB)
+- `encode_jpeg_within_budget(img, max_bytes, max_quality, min_quality)` - Binary search for highest fitting quality, in memory; returns `(data, quality, fits)` (#29)
 
 **Image renaming (`rename` command):**
 - `get_image_format(filepath)` - Content-based format detection (line 663)
@@ -170,6 +174,7 @@ tests/
 ├── test_chain_cli.py       # CLI integration tests for chaining
 ├── test_cli_direct.py      # Direct CLI invocation tests
 ├── test_heic.py            # HEIC through resize, convert and chains (#32)
+├── test_resize_budget.py   # resize --long-edge and --max-size (#28, #29)
 ├── test_output_safety.py   # Source-overwrite guard, --prefix/--suffix (#25, #31, #30)
 ├── test_real_samples.py    # Real iPhone photos in tests/data/ (#32)
 ├── data/                   # Real-photo samples; see data/README.md
@@ -190,7 +195,7 @@ tests/
 - **Rename command:** 100% coverage
 - **Command chaining:** 100% coverage
 - **Security tests:** 25 tests covering path traversal, symlinks, decompression bombs, size limits, GPS stripping
-- **Overall:** 513 total tests
+- **Overall:** 548 total tests
 
 ## PRD and Task Tracking
 
