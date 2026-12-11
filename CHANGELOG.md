@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **`--prefix` / `--suffix`** for `resize` and `convert` (fixes #31), e.g.
   `--suffix -web` gives `photo-web.jpg`
-- **`--force`** for `convert` and `rotate`, to overwrite the source on purpose
+- **`--force`** for `convert` and `rotate`, to overwrite the source on purpose.
+  Outputs are written to a temp file and moved into place, so a failed write
+  never deletes the source
 - **HEIC input for `resize`** (part of #32): `resize` now accepts HEIF/HEIC
   files (content-detected) as well as JPEG and MPO, and writes `.jpg` outputs
 - **HEIC test coverage** (part of #32): new `tests/test_heic.py` runs HEIC

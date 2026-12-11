@@ -204,3 +204,36 @@ class TestNoOutsideTreeWarning:
                           '--output', elsewhere)
         assert result.returncode == 0, result.stderr
         assert 'outside' not in result.stderr.lower()
+
+
+# --- A failed in-place write must not delete the source (--force) ---------
+
+class TestFailedInPlaceWriteKeepsSource:
+    @pytest.fixture
+    def failing_save(self, monkeypatch):
+        """Make Image.save write a partial file, then fail."""
+        def boom(self, fp, *args, **kwargs):
+            Path(fp).write_bytes(b'partial')
+            raise OSError('disk full')
+        monkeypatch.setattr(Image.Image, 'save', boom)
+
+    def test_convert_in_place_failure_keeps_source(self, photo, failing_save):
+        import ipro
+        before = digest(photo)
+        assert ipro.convert_image(photo, photo, 'jpeg') is False
+        assert digest(photo) == before
+        assert sorted(p.name for p in photo.parent.iterdir()) == ['orig.jpg']
+
+    def test_rotate_in_place_failure_keeps_source(self, photo, failing_save):
+        import ipro
+        before = digest(photo)
+        with pytest.raises(OSError):
+            ipro.rotate_image(photo, photo, 90)
+        assert digest(photo) == before
+        assert sorted(p.name for p in photo.parent.iterdir()) == ['orig.jpg']
+
+    def test_convert_success_leaves_no_temp_files(self, photo, temp_dir):
+        result = run_ipro('convert', photo, '--format', 'png')
+        assert result.returncode == 0, result.stderr
+        assert [p.name for p in (temp_dir / 'converted').iterdir()] == [
+            'orig.png']

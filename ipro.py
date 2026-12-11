@@ -251,6 +251,30 @@ def validate_output_path(output_str, input_path):
     return raw_path.resolve()
 
 
+def save_image_atomically(img, output_path, **save_kwargs):
+    """Save img to a temp file beside output_path, then move it into place.
+
+    A failed save never leaves a partial file at output_path, and never
+    destroys what was there before. That matters when output_path is the
+    source itself (--force).
+    """
+    output_path = Path(output_path)
+    fd, temp_name = tempfile.mkstemp(dir=str(output_path.parent),
+                                     prefix='.ipro_tmp_',
+                                     suffix=output_path.suffix)
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        img.save(temp_path, **save_kwargs)
+        os.replace(temp_path, output_path)
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def _same_path(a, b):
     """True if two paths name the same file or directory.
 
@@ -505,7 +529,7 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Save the image
-            img.save(output_path, **save_kwargs)
+            save_image_atomically(img, output_path, **save_kwargs)
 
         return True
 
@@ -514,12 +538,8 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
               "possible decompression bomb", file=sys.stderr)
         return False
     except Exception:
-        # Clean up partial output files if they were created
-        try:
-            if output_path.exists():
-                output_path.unlink()
-        except OSError:
-            pass
+        # save_image_atomically never leaves a partial output behind, and a
+        # failed write over the source (--force) leaves the source intact
         return False
 
 
@@ -600,15 +620,7 @@ def rotate_image(source_path, output_path, degrees, quality=DEFAULT_ROTATE_QUALI
                     save_kwargs['exif'] = exif_data
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            img.save(output_path, **save_kwargs)
-        except Exception:
-            try:
-                if output_path.exists():
-                    output_path.unlink()
-            except OSError:
-                pass
-            raise
+        save_image_atomically(img, output_path, **save_kwargs)
 
         return img.size
 
