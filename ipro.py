@@ -295,6 +295,25 @@ def is_beside_source(output_dir, input_path):
     return _same_path(output_dir, Path(input_path).parent)
 
 
+def refuse_existing_overwrite(output_paths, explicit_output, force=False):
+    """Exit if an output in a user-chosen --output folder already exists (#31).
+
+    ipro's own default folders (converted/, resized-*/, rotated/) are
+    overwritten on re-runs as before; a folder the user named may hold
+    unrelated files, so overwriting there needs --force.
+    """
+    if force or not explicit_output:
+        return
+    existing = [Path(p) for p in output_paths if Path(p).exists()]
+    if not existing:
+        return
+    for path in existing:
+        print(f"Error: Output file already exists: {path}", file=sys.stderr)
+    print("Choose another --output folder, add --prefix/--suffix, "
+          "or pass --force to overwrite.", file=sys.stderr)
+    sys.exit(EXIT_INVALID_ARGS)
+
+
 def refuse_source_overwrite(output_path, input_path, force=False):
     """Exit with an error if output_path is the input file itself (#25).
 
@@ -972,6 +991,26 @@ def get_image_info(filepath):
     }
 
 
+def resize_name_parts(input_path, source_format, prefix='', suffix=''):
+    """Return (base_name, extension) for resize outputs.
+
+    Output is always JPEG, so the source extension is kept only when the
+    source is already JPEG-based (.JPG, .jpeg, .MPO); HEIC gets .jpg (#32).
+    """
+    input_path = Path(input_path)
+    base_name = f"{prefix}{input_path.stem}{suffix}"
+    if source_format in ('JPEG', 'MPO'):
+        return base_name, input_path.suffix
+    return base_name, '.jpg'
+
+
+def resize_output_filename(base_name, extension, size, preserve_filename):
+    """Filename for one resize output: {base}{ext} or {base}_{size}{ext}."""
+    if preserve_filename:
+        return f"{base_name}{extension}"
+    return f"{base_name}_{size}{extension}"
+
+
 def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAULT_RESIZE_QUALITY,
                  preserve_filename=False, prefix='', suffix=''):
     """
@@ -1021,11 +1060,8 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         # Get base name and extension. Output is always JPEG, so keep the
         # source extension only when the source is already JPEG-based
         # (e.g. .JPG, .jpeg, .MPO); a HEIC source gets .jpg (#32)
-        base_name = f"{prefix}{input_path.stem}{suffix}"
-        if source_format in ('JPEG', 'MPO'):
-            extension = input_path.suffix
-        else:
-            extension = '.jpg'
+        base_name, extension = resize_name_parts(input_path, source_format,
+                                                 prefix, suffix)
 
         created_files = []
         skipped_sizes = []
@@ -1050,10 +1086,8 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
             resized_img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
 
             # Prepare output filename
-            if preserve_filename:
-                output_filename = f"{base_name}{extension}"
-            else:
-                output_filename = f"{base_name}_{size}{extension}"
+            output_filename = resize_output_filename(
+                base_name, extension, size, preserve_filename)
             output_path = output_dir / output_filename
 
             # Refuse to write through a symlink output path
@@ -1372,6 +1406,17 @@ def cmd_resize(args):
     print(f"Output directory: {output_dir}")
     print()
 
+    # Refuse to clobber existing files in a folder the user named (#31)
+    preserve = len(sizes) == 1 and not is_beside_source(output_dir, input_path)
+    base_name, extension = resize_name_parts(input_path, image_format,
+                                             prefix, suffix)
+    limit = orig_width if dimension == 'width' else orig_height
+    planned = [output_dir / resize_output_filename(base_name, extension, size,
+                                                   preserve)
+               for size in sizes if size <= limit]
+    refuse_existing_overwrite(planned, args.output,
+                              force=getattr(args, 'force', False))
+
     # Process the image
     try:
         created_files, skipped_sizes = resize_image(
@@ -1383,8 +1428,7 @@ def cmd_resize(args):
             # A single size keeps the plain name only in a folder of its own.
             # Beside the source, the _{size} suffix keeps the original from
             # being overwritten (#25, #31)
-            preserve_filename=(len(sizes) == 1
-                               and not is_beside_source(output_dir, input_path)),
+            preserve_filename=preserve,
             prefix=prefix,
             suffix=suffix,
         )
@@ -1561,6 +1605,8 @@ def cmd_convert(args):
     output_path = output_dir / output_filename
 
     refuse_source_overwrite(output_path, input_path, force=getattr(args, 'force', False))
+    refuse_existing_overwrite([output_path], args.output,
+                              force=getattr(args, 'force', False))
 
     # Check if output file already exists
     if output_path.exists():
@@ -1660,6 +1706,8 @@ def cmd_rotate(args):
     output_path = output_dir / input_path.name
 
     refuse_source_overwrite(output_path, input_path, force=getattr(args, 'force', False))
+    refuse_existing_overwrite([output_path], args.output,
+                              force=getattr(args, 'force', False))
 
     if output_path.exists():
         print(f"Warning: Overwriting existing file: {output_path}", file=sys.stderr)
@@ -1777,7 +1825,7 @@ def _add_affix_arguments(parser):
 def _add_force_argument(parser):
     """Add --force, which allows overwriting the source file (#25)."""
     parser.add_argument('--force', action='store_true',
-                        help='Allow the output to overwrite the source file')
+                        help='Allow overwriting existing files, including the source')
 
 
 def _add_resize_parser(subparsers):
@@ -1799,6 +1847,7 @@ def _add_resize_parser(subparsers):
     resize_parser.add_argument('--quality', type=int, default=DEFAULT_RESIZE_QUALITY,
                                help=f'JPEG quality 1-100 (default: {DEFAULT_RESIZE_QUALITY})')
     _add_affix_arguments(resize_parser)
+    _add_force_argument(resize_parser)
     resize_parser.set_defaults(func=cmd_resize)
 
 

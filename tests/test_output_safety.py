@@ -237,3 +237,75 @@ class TestFailedInPlaceWriteKeepsSource:
         assert result.returncode == 0, result.stderr
         assert [p.name for p in (temp_dir / 'converted').iterdir()] == [
             'orig.png']
+
+
+# --- #31: an explicit --output never silently overwrites existing files ----
+
+class TestExistingFileGuard:
+    def test_convert_output_refuses_existing_neighbour(self, temp_dir):
+        png = temp_dir / 'photo.png'
+        Image.new('RGB', (300, 200), (0, 0, 255)).save(png, 'PNG')
+        other = create_test_image_file(500, 500, directory=temp_dir,
+                                       filename='photo.jpg')
+        before = digest(other)
+        result = run_ipro('convert', png.name, '--format', 'jpeg',
+                          '--output', '.', cwd=temp_dir)
+        assert result.returncode == 2
+        assert 'already exists' in result.stderr
+        assert '--force' in result.stderr
+        assert digest(other) == before
+
+    def test_convert_output_force_overwrites_neighbour(self, temp_dir):
+        png = temp_dir / 'photo.png'
+        Image.new('RGB', (300, 200), (0, 0, 255)).save(png, 'PNG')
+        create_test_image_file(500, 500, directory=temp_dir,
+                               filename='photo.jpg')
+        result = run_ipro('convert', png.name, '--format', 'jpeg',
+                          '--output', '.', '--force', cwd=temp_dir)
+        assert result.returncode == 0, result.stderr
+        with Image.open(temp_dir / 'photo.jpg') as img:
+            assert img.size == (300, 200)
+
+    def test_convert_rerun_into_default_dir_still_overwrites(self, photo,
+                                                            temp_dir):
+        for _ in range(2):
+            result = run_ipro('convert', photo, '--format', 'png')
+            assert result.returncode == 0, result.stderr
+
+    def test_resize_output_refuses_existing_and_writes_nothing(self, photo,
+                                                               temp_dir):
+        out = temp_dir / 'web'
+        out.mkdir()
+        existing = create_test_image_file(10, 10, directory=out,
+                                          filename='orig_600.jpg')
+        before = digest(existing)
+        result = run_ipro('resize', photo, '--width', '300,600',
+                          '--output', out)
+        assert result.returncode == 2
+        assert 'already exists' in result.stderr
+        assert digest(existing) == before
+        assert not (out / 'orig_300.jpg').exists()
+
+    def test_resize_output_force_overwrites(self, photo, temp_dir):
+        out = temp_dir / 'web'
+        out.mkdir()
+        create_test_image_file(10, 10, directory=out, filename='orig.jpg')
+        result = run_ipro('resize', photo, '--width', '400',
+                          '--output', out, '--force')
+        assert result.returncode == 0, result.stderr
+        with Image.open(out / 'orig.jpg') as img:
+            assert img.size == (400, 266)
+
+    def test_resize_rerun_into_default_dir_still_overwrites(self, photo):
+        for _ in range(2):
+            result = run_ipro('resize', photo, '--width', '400')
+            assert result.returncode == 0, result.stderr
+
+    def test_rotate_output_refuses_existing(self, photo, temp_dir):
+        out = temp_dir / 'turned'
+        out.mkdir()
+        create_test_image_file(10, 10, directory=out, filename='orig.jpg')
+        result = run_ipro('rotate', photo, '--degrees', '90',
+                          '--output', out)
+        assert result.returncode == 2
+        assert 'already exists' in result.stderr
