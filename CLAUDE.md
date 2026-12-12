@@ -36,7 +36,7 @@ python3 ipro.py resize photo.jpg --width 300,600 + convert --format webp
 
 ### Testing
 ```bash
-# Run all tests (548 total; 1 skips without the local DNG sample)
+# Run all tests (553 total; 1 skips without the local DNG sample)
 python -m pytest tests/ -v
 
 # Run specific test file
@@ -174,6 +174,7 @@ tests/
 ├── test_chain_cli.py       # CLI integration tests for chaining
 ├── test_cli_direct.py      # Direct CLI invocation tests
 ├── test_heic.py            # HEIC through resize, convert and chains (#32)
+├── test_keep_gps.py        # convert/rotate --keep-gps
 ├── test_resize_budget.py   # resize --long-edge and --max-size (#28, #29)
 ├── test_output_safety.py   # Source-overwrite guard, --prefix/--suffix (#25, #31, #30)
 ├── test_real_samples.py    # Real iPhone photos in tests/data/ (#32)
@@ -195,7 +196,7 @@ tests/
 - **Rename command:** 100% coverage
 - **Command chaining:** 100% coverage
 - **Security tests:** 25 tests covering path traversal, symlinks, decompression bombs, size limits, GPS stripping
-- **Overall:** 548 total tests
+- **Overall:** 553 total tests
 
 ## PRD and Task Tracking
 
@@ -230,6 +231,7 @@ Resized images use pattern: `{prefix}{basename}{suffix}_{size}.{ext}`
 - **Formats:** JPEG, PNG, WebP
 - **Quality range:** 1-100 (default: 80)
 - **`--strip-exif`:** Removes all EXIF metadata
+- **`--keep-gps`:** Keeps GPS in preserved EXIF (convert and rotate; ignored with `--strip-exif`)
 
 ### Rename Behavior
 - **Non-destructive:** Creates a copy, never modifies the original

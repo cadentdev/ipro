@@ -466,7 +466,8 @@ def _strip_gps_from_exif(exif_data):
     return exif_data, False
 
 
-def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVERT_QUALITY, strip_exif=False, convert_to_srgb_profile=True):
+def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVERT_QUALITY, strip_exif=False, convert_to_srgb_profile=True,
+                  keep_gps=False):
     """
     Convert an image to a different format.
 
@@ -511,7 +512,7 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
                     del exif_data[EXIF_ORIENTATION_TAG]
 
                 # Strip GPS data by default when preserving EXIF (privacy protection)
-                if exif_data:
+                if exif_data and not keep_gps:
                     exif_data, gps_stripped = _strip_gps_from_exif(exif_data)
                     if gps_stripped:
                         print("Note: GPS metadata stripped from output (use --keep-gps to preserve)",
@@ -564,7 +565,7 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
 
 
 def rotate_image(source_path, output_path, degrees, quality=DEFAULT_ROTATE_QUALITY,
-                 strip_exif=False):
+                 strip_exif=False, keep_gps=False):
     """
     Rotate an image clockwise by 90, 180 or 270 degrees.
 
@@ -633,9 +634,11 @@ def rotate_image(source_path, output_path, degrees, quality=DEFAULT_ROTATE_QUALI
             if exif_data:
                 if EXIF_ORIENTATION_TAG in exif_data:
                     del exif_data[EXIF_ORIENTATION_TAG]
-                exif_data, gps_stripped = _strip_gps_from_exif(exif_data)
-                if gps_stripped:
-                    print("Note: GPS metadata stripped from output", file=sys.stderr)
+                if not keep_gps:
+                    exif_data, gps_stripped = _strip_gps_from_exif(exif_data)
+                    if gps_stripped:
+                        print("Note: GPS metadata stripped from output "
+                              "(use --keep-gps to preserve)", file=sys.stderr)
                 if len(exif_data):
                     save_kwargs['exif'] = exif_data
 
@@ -1760,7 +1763,8 @@ def cmd_convert(args):
         output_path,
         args.format,
         quality=args.quality,
-        strip_exif=args.strip_exif
+        strip_exif=args.strip_exif,
+        keep_gps=getattr(args, 'keep_gps', False),
     )
 
     if success:
@@ -1858,6 +1862,7 @@ def cmd_rotate(args):
             args.degrees,
             quality=args.quality,
             strip_exif=args.strip_exif,
+            keep_gps=getattr(args, 'keep_gps', False),
         )
     except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -1961,6 +1966,13 @@ def _add_affix_arguments(parser):
                         help="Text to add after the output basename (e.g. '-web')")
 
 
+def _add_keep_gps_argument(parser):
+    """Add --keep-gps: keep GPS location in preserved EXIF (default: strip)."""
+    parser.add_argument('--keep-gps', action='store_true',
+                        help='Keep GPS location in the output EXIF (stripped by default; '
+                             'ignored with --strip-exif)')
+
+
 def _add_force_argument(parser):
     """Add --force, which allows overwriting the source file (#25)."""
     parser.add_argument('--force', action='store_true',
@@ -2035,6 +2047,7 @@ def _add_convert_parser(subparsers):
                                 help=f'JPEG quality 1-100 (default: {DEFAULT_CONVERT_QUALITY})')
     convert_parser.add_argument('--strip-exif', action='store_true',
                                 help='Remove EXIF metadata from output (image stays upright)')
+    _add_keep_gps_argument(convert_parser)
     _add_affix_arguments(convert_parser)
     _add_force_argument(convert_parser)
     convert_parser.set_defaults(func=cmd_convert)
@@ -2080,6 +2093,7 @@ def _add_rotate_parser(subparsers):
     rotate_parser.add_argument('--strip-exif', action='store_true',
                                help='Remove all EXIF metadata from output '
                                     '(by default EXIF is kept, GPS data is stripped)')
+    _add_keep_gps_argument(rotate_parser)
     _add_force_argument(rotate_parser)
     rotate_parser.set_defaults(func=cmd_rotate)
 
