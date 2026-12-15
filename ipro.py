@@ -27,7 +27,7 @@ except ImportError:
     pass  # pillow-heif not installed, HEIF support unavailable
 
 
-__version__ = "1.7.0"
+__version__ = "1.8.0"
 
 # Exit codes
 EXIT_SUCCESS = 0

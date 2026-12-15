@@ -820,6 +820,7 @@ See [PRD.md](PRD.md) for the complete product requirements and future enhancemen
 - v1.2: WebP output support, batch scripts, documentation updates
 - v1.2.1: **Breaking** - resize uses positional file arg, Instagram script, project rename
 - v1.3: Command chaining with `+` separator, source-relative `output/` default directory
+- v1.8: Safe output naming (`--prefix`/`--suffix`, `--force`), `resize --long-edge` and `--max-size`, HEIC resize, `--keep-gps`, Python 3.11+
 
 ### Planned Features
 

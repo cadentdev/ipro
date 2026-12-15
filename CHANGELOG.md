@@ -9,55 +9,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added (resize)
-- **`--long-edge`** (fixes #28): size the longer side, portrait or landscape,
-  after EXIF orientation. Never upscales; default folder `resized-{N}long/`
-- **`--max-size` / `--min-quality`** (fixes #29): pick the highest JPEG
-  quality (between `--min-quality`, default 70, and `--quality`) that fits a
-  file-size budget such as `500KB`. Encodes in memory with a binary search and
-  writes once. The chosen quality is shown (`q74`); if the floor still doesn't
-  fit, the file is written at the floor with a warning
-- **`--force`** for `resize`
-- **`--keep-gps`** for `convert` and `rotate`: keep the GPS location that is
-  stripped by default. `convert` already told users to use this flag, but it
-  did not exist
-
-### Fixed
-- **`resize --output .` destroyed the source image** (fixes #25): when resize
-  writes into the source's own folder it now always adds the `_{size}` suffix,
-  so the original is kept. `convert` and `rotate` refuse to write over their own
-  source file unless `--force` is given
-
-### Removed
-- **"Output path is outside the input file's directory tree" warning** (fixes
-  #30): writing to a separate folder is the safe pattern and no longer warns
-
-### Added
-- **`--prefix` / `--suffix`** for `resize` and `convert` (fixes #31), e.g.
-  `--suffix -web` gives `photo-web.jpg`
-- **No silent overwrites in a folder you name** (#31): with `--output`,
-  `resize`, `convert` and `rotate` refuse to replace an existing file unless
-  `--force` is given. Re-runs into ipro's own default folders (`converted/`,
-  `resized-*/`, `rotated/`) still overwrite as before
-- **`--force`** for `resize`, `convert` and `rotate`, to overwrite on purpose.
-  Outputs are written to a temp file and moved into place, so a failed write
-  never deletes the source
-- **HEIC input for `resize`** (part of #32): `resize` now accepts HEIF/HEIC
-  files (content-detected) as well as JPEG and MPO, and writes `.jpg` outputs
-- **HEIC test coverage** (part of #32): new `tests/test_heic.py` runs HEIC
-  through `resize`, `convert` and chains, including a HEIC whose stale EXIF
-  Orientation tag must not cause a second rotation
-
-### Changed
-- **Python 3.11+ required** (closes #20): matches current Pillow and
-  pillow-heif. CI now tests Python 3.11 to 3.15 on Linux and the newest Python
-  on macOS and Windows
-
 ### Planned
 - Custom field selection for `ipro info` command
 - AVIF output format support
 - `--no-srgb` flag for convert command
 - `--verbose` and `--quiet` modes
+
+---
+
+## [1.8.0] - 2026-12-12
+
+### Upgrade notes
+- **Python 3.11 or newer is required** (was 3.8+).
+- **`--output` no longer silently replaces files.** In a folder you name with
+  `--output`, `resize`, `convert` and `rotate` stop with an error if an output
+  file already exists. Add `--force` to overwrite. Re-runs into ipro's own
+  default folders (`converted/`, `resized-*/`, `rotated/`) overwrite as before.
+- **`resize` into the source's own folder now adds `_{size}`**, e.g.
+  `resize photo.jpg --width 400 --output .` writes `photo_400.jpg` instead of
+  replacing `photo.jpg`.
+
+### Added
+- **`resize --long-edge`** (#28): size the longer side, portrait or landscape,
+  measured after EXIF orientation. One value fits a mixed batch. Never
+  upscales; default folder `resized-{N}long/`
+- **`resize --max-size` / `--min-quality`** (#29): pick the highest JPEG
+  quality (between `--min-quality`, default 70, and `--quality`) that fits a
+  file-size budget such as `500KB`. Encodes in memory and writes once; the
+  chosen quality is shown (`q74`). If the floor still doesn't fit, the file is
+  written at the floor with a warning
+- **HEIC input for `resize`** (#32): HEIF/HEIC files are accepted alongside
+  JPEG and MPO, and written as `.jpg`
+- **`--prefix` / `--suffix`** for `resize` and `convert` (#31), e.g.
+  `--suffix -web` gives `photo-web.jpg`
+- **`--force`** for `resize`, `convert` and `rotate`
+- **`--keep-gps`** for `convert` and `rotate`: keep the GPS location that is
+  stripped by default. `convert` already told users to use this flag, but it
+  did not exist
+- **Real-photo tests** (#32): iPhone HEIC samples in `tests/data/`, including a
+  portrait with a container rotation, run through resize, convert and chains
+
+### Fixed
+- **`resize --output .` destroyed the source image** (#25). No command writes
+  over its own source any more without `--force`
+- **A failed write could leave a partial file or, with `--force`, delete the
+  source**: `convert` and `rotate` now write to a temp file and move it into
+  place only on success
+
+### Changed
+- CI tests Python 3.11 to 3.15 on Linux, plus the newest Python on macOS and
+  Windows (#20)
+
+### Removed
+- **"Output path is outside the input file's directory tree" warning** (#30):
+  writing to a separate folder is the safe pattern and no longer warns
 
 ---
 
@@ -261,6 +266,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date | Description |
 |---------|------|-------------|
+| 1.8.0 | 2026-12-12 | Safe output naming, resize --long-edge/--max-size, HEIC resize, Python 3.11+ |
 | 1.4.0 | 2026-02-27 | First-class MPO format support, extract subcommand for multi-frame images |
 | 1.3.1 | 2026-02-12 | Refactoring and security hardening (13 findings fixed, 25 security tests) |
 | 1.3.0 | 2026-02-12 | Command chaining with `+`, source-relative output directory |

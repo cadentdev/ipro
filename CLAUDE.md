@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ipro is a Python CLI tool for responsive image processing, designed for web developers working with static site generators. It provides commands for inspecting image metadata, resizing, converting formats, and renaming based on EXIF data, with command chaining via `+`.
 
 **Main file:** `ipro.py` (single-file Python script, ~1400 lines)
-**Current version:** 1.7.0
+**Current version:** 1.8.0
 **Python requirement:** 3.11+
 **Primary dependency:** Pillow (PIL), pillow-heif (for HEIF/HEIC support)
 
