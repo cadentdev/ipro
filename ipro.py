@@ -27,7 +27,7 @@ except ImportError:
     pass  # pillow-heif not installed, HEIF support unavailable
 
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 # Exit codes
 EXIT_SUCCESS = 0
@@ -417,12 +417,13 @@ def validate_input_file(filepath):
     return path
 
 
-def convert_to_srgb(img):
+def convert_to_srgb(img, output_mode=None):
     """
     Convert image to sRGB color profile if it has a different profile.
 
     Args:
         img: PIL Image object
+        output_mode: Mode of the result (default: same mode as img)
 
     Returns:
         PIL Image object in sRGB color space
@@ -432,18 +433,65 @@ def convert_to_srgb(img):
         icc_profile = img.info.get('icc_profile')
         if icc_profile:
             # Create profile objects
-            src_profile = ImageCms.ImageCmsProfile(io.BytesIO(icc_profile))
+            try:
+                src_profile = ImageCms.ImageCmsProfile(io.BytesIO(icc_profile))
+            except OSError:
+                return img  # damaged profile: treat the image as untagged
             srgb_profile = ImageCms.createProfile('sRGB')
 
             # Convert to sRGB
             img = ImageCms.profileToProfile(
                 img, src_profile, srgb_profile,
-                outputMode='RGB' if img.mode == 'RGB' else img.mode
+                outputMode=output_mode or img.mode
             )
     except ImageCms.PyCMSError:
         # If color management conversion fails, return the original image
         pass
     return img
+
+
+def to_grayscale(img, keep_alpha=False):
+    """
+    Convert an image to 8-bit grayscale (#40).
+
+    The embedded color profile is applied first, so brightness matches how
+    the original is displayed. The result carries no ICC profile: an RGB
+    profile is not valid in a single-channel file.
+
+    Args:
+        img: PIL Image object, already auto-oriented
+        keep_alpha: Keep transparency (mode LA) instead of flattening it
+            onto white
+
+    Returns:
+        PIL Image object in mode L, or LA if transparent and keep_alpha
+    """
+    alpha = None
+    if 'A' in img.getbands() or 'transparency' in img.info:
+        alpha = img.convert('RGBA').getchannel('A')
+
+    # Drop alpha and palettes: color management needs plain channels
+    if img.mode.startswith('I'):
+        # 16-bit gray: Pillow would clip to 255 instead of scaling
+        img = img.convert('I').point(lambda value: value * (1 / 256)).convert('L')
+    elif img.mode in ('LA', '1'):
+        img = img.convert('L')
+    elif img.mode not in ('L', 'RGB', 'CMYK'):
+        img = img.convert('RGB')
+
+    gray = convert_to_srgb(img, output_mode='RGB').convert('L')
+    # The PNG writer falls back to these if they are left in place
+    gray.info.pop('icc_profile', None)
+    gray.info.pop('transparency', None)
+
+    if alpha is None:
+        return gray
+    if keep_alpha:
+        gray.putalpha(alpha)
+        return gray
+    background = Image.new('L', gray.size, 255)
+    background.paste(gray, mask=alpha)
+    return background
 
 
 def _strip_gps_from_exif(exif_data):
@@ -467,7 +515,7 @@ def _strip_gps_from_exif(exif_data):
 
 
 def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVERT_QUALITY, strip_exif=False, convert_to_srgb_profile=True,
-                  keep_gps=False):
+                  keep_gps=False, grayscale=False):
     """
     Convert an image to a different format.
 
@@ -478,6 +526,8 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
         quality: JPEG quality 1-100 (default: 80)
         strip_exif: If True, strip EXIF metadata from output
         convert_to_srgb_profile: If True, convert to sRGB color profile (default: True)
+        keep_gps: If True, keep GPS data in preserved EXIF
+        grayscale: If True, write a grayscale image (always color-managed)
 
     Returns:
         bool: True if successful, False otherwise
@@ -518,13 +568,17 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
                         print("Note: GPS metadata stripped from output (use --keep-gps to preserve)",
                               file=sys.stderr)
 
-            # Convert to sRGB if requested
-            if convert_to_srgb_profile:
-                img = convert_to_srgb(img)
+            is_jpeg = target_format.lower() in ('jpeg', 'jpg')
+            if grayscale:
+                img = to_grayscale(img, keep_alpha=not is_jpeg)
+            else:
+                # Convert to sRGB if requested
+                if convert_to_srgb_profile:
+                    img = convert_to_srgb(img)
 
-            # Handle color mode conversion for JPEG output
-            if target_format.lower() in ('jpeg', 'jpg'):
-                img = ensure_rgb_for_jpeg(img)
+                # Handle color mode conversion for JPEG output
+                if is_jpeg:
+                    img = ensure_rgb_for_jpeg(img)
 
             # Prepare save arguments
             save_kwargs = {}
@@ -541,8 +595,11 @@ def convert_image(source_path, output_path, target_format, quality=DEFAULT_CONVE
             if exif_data and not strip_exif and target_format.lower() in ('jpeg', 'jpg'):
                 save_kwargs['exif'] = exif_data
 
-            # Embed sRGB ICC profile for better compatibility
-            if convert_to_srgb_profile:
+            # Embed sRGB ICC profile for better compatibility. Not in
+            # single-channel files, where an RGB profile is invalid; WebP
+            # always stores RGB
+            single_channel = grayscale and target_format.lower() != 'webp'
+            if convert_to_srgb_profile and not single_channel:
                 srgb_profile = ImageCms.createProfile('sRGB')
                 save_kwargs['icc_profile'] = ImageCms.ImageCmsProfile(srgb_profile).tobytes()
 
@@ -1094,7 +1151,8 @@ def resize_output_filename(base_name, extension, size, preserve_filename):
 
 def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAULT_RESIZE_QUALITY,
                  preserve_filename=False, prefix='', suffix='',
-                 max_size=None, min_quality=DEFAULT_MIN_QUALITY):
+                 max_size=None, min_quality=DEFAULT_MIN_QUALITY,
+                 grayscale=False):
     """
     Resize an image to multiple sizes.
 
@@ -1110,6 +1168,7 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         max_size: Optional byte budget; picks the highest quality between
             min_quality and quality that fits (#29)
         min_quality: Quality floor for max_size
+        grayscale: If True, write single-channel grayscale JPEGs (#40)
 
     Returns:
         List of created files with metadata
@@ -1137,6 +1196,10 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
 
         # Get original (displayed) dimensions
         orig_width, orig_height = img.size
+
+        # Once, before scaling: every size then works on a single channel
+        if grayscale:
+            img = to_grayscale(img)
 
         # Prepare output
         output_dir = Path(output_dir)
@@ -1193,7 +1256,8 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
                 continue
 
             # Strip EXIF by converting to RGB if needed and not saving exif
-            resized_img = ensure_rgb_for_jpeg(resized_img)
+            if not grayscale:
+                resized_img = ensure_rgb_for_jpeg(resized_img)
 
             # Save without EXIF data
             file_info = {}
@@ -1566,6 +1630,7 @@ def cmd_resize(args):
             suffix=suffix,
             max_size=max_size,
             min_quality=min_quality,
+            grayscale=getattr(args, 'grayscale', False),
         )
     except OSError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -1765,6 +1830,7 @@ def cmd_convert(args):
         quality=args.quality,
         strip_exif=args.strip_exif,
         keep_gps=getattr(args, 'keep_gps', False),
+        grayscale=getattr(args, 'grayscale', False),
     )
 
     if success:
@@ -1979,6 +2045,12 @@ def _add_force_argument(parser):
                         help='Allow overwriting existing files, including the source')
 
 
+def _add_grayscale_argument(parser):
+    """Add --grayscale (#40)."""
+    parser.add_argument('--grayscale', action='store_true',
+                        help='Write the output in grayscale (black and white)')
+
+
 def _add_resize_parser(subparsers):
     """Add the resize subcommand parser."""
     resize_parser = subparsers.add_parser(
@@ -2008,6 +2080,7 @@ def _add_resize_parser(subparsers):
                                help=f'Lowest quality --max-size may use (default: '
                                     f'{DEFAULT_MIN_QUALITY}); if it still does not fit, '
                                     'the file is written at this quality with a warning')
+    _add_grayscale_argument(resize_parser)
     _add_affix_arguments(resize_parser)
     _add_force_argument(resize_parser)
     resize_parser.set_defaults(func=cmd_resize)
@@ -2047,6 +2120,7 @@ def _add_convert_parser(subparsers):
                                 help=f'JPEG quality 1-100 (default: {DEFAULT_CONVERT_QUALITY})')
     convert_parser.add_argument('--strip-exif', action='store_true',
                                 help='Remove EXIF metadata from output (image stays upright)')
+    _add_grayscale_argument(convert_parser)
     _add_keep_gps_argument(convert_parser)
     _add_affix_arguments(convert_parser)
     _add_force_argument(convert_parser)

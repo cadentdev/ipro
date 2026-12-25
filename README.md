@@ -37,6 +37,7 @@ A command-line tool for generating multiple resolutions of images to support res
 - **Quality Control**: Configurable quality for lossy formats (default: 80)
 - **EXIF Handling**: Preserve or strip metadata with `--strip-exif` flag
 - **MPO Support**: Handle multi-picture object files from cameras
+- **Grayscale (v1.9+)**: `--grayscale` writes a black-and-white version (also on `resize`)
 
 ### Rename Command (v1.1+)
 
@@ -278,6 +279,8 @@ python3 ipro.py resize <file> --height <sizes> [options]
   - Quality floor. If a photo can't fit even at the floor, it's written at the floor with a warning instead of dropping into heavy artifacts
 - `--force`
   - With `--output`, allow replacing files that already exist
+- `--grayscale`
+  - Write black-and-white, single-channel JPEGs. Add `--suffix -gray` to keep a color version beside them
 - `--help` / `-h`
   - Display usage information
 - `--version` / `-v`
@@ -370,6 +373,7 @@ python3 ipro.py convert <file> --format <format> [options]
 - `--quality <1-100>` (default: 80): Quality for lossy formats
 - `--output <directory>` (default: `converted/` next to source file): Output directory
 - `--strip-exif`: Remove EXIF metadata from output
+- `--grayscale`: Write a black-and-white image. Color profiles are applied first so brightness matches the original. PNG and WebP keep transparency; JPEG flattens it onto white
 - `--prefix <text>` / `--suffix <text>`: Add text before/after the basename, e.g. `--suffix -web` gives `photo-web.webp`
 - `--force`: Allow the output to overwrite the source file (otherwise refused, e.g. `convert photo.jpg --format jpeg --output .`)
 - `--keep-gps`: Keep GPS location in the preserved EXIF (stripped by default for privacy; ignored with `--strip-exif`)
@@ -386,6 +390,16 @@ python3 ipro.py convert photo.heic --format jpeg
 
 ```bash
 python3 ipro.py convert photo.jpg --format webp --quality 85 --output ./webp/
+```
+
+#### Convert to Grayscale
+
+```bash
+# converted/photo-gray.jpg, a true single-channel JPEG
+python3 ipro.py convert photo.heic --format jpeg --grayscale --suffix -gray
+
+# Resize and convert to grayscale in one step
+python3 ipro.py resize photo.jpg --width 300,600 --grayscale
 ```
 
 #### Batch Convert All HEIC Files
@@ -821,6 +835,7 @@ See [PRD.md](PRD.md) for the complete product requirements and future enhancemen
 - v1.2.1: **Breaking** - resize uses positional file arg, Instagram script, project rename
 - v1.3: Command chaining with `+` separator, source-relative `output/` default directory
 - v1.8: Safe output naming (`--prefix`/`--suffix`, `--force`), `resize --long-edge` and `--max-size`, HEIC resize, `--keep-gps`, Python 3.11+
+- v1.9: `--grayscale` for `convert` and `resize`
 
 ### Planned Features
 
