@@ -63,6 +63,7 @@ for img in *.jpg; do ipro resize "$img" --width 1500; done
 - GPS location stripped by default (`--keep-gps` to keep it)
 - Lanczos resampling for high-quality output
 - Automatic sRGB color profile conversion
+- Black-and-white output with `--grayscale` (`convert` and `resize`)
 - EXIF stripping by default for web optimization
 - Supports iPhone HEIC photos via pillow-heif
 

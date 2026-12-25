@@ -153,7 +153,7 @@ Future versions may add an `--in-place` option to override this behavior for use
     - Validate that quality is an integer between 1 and 100; invalid values must result in an error and non-zero exit.
   - **EXIF metadata handling for resized images:**
     - Strip EXIF metadata from resized outputs by default to optimize for web delivery.
-    - Maintain color profile (ICC) information during conversion.
+    - Convert embedded color profiles to sRGB and embed an sRGB profile (v1.9). Sources without a profile stay untagged.
     - Future versions may add flags for preserving EXIF or stripping ICC profiles, but these are out of scope for the initial implementation.
   - **Format and codec behavior:**
     - Initial `resize` implementation targets JPEG input and JPEG output only.
@@ -184,6 +184,12 @@ Future versions may add an `--in-place` option to override this behavior for use
   - **Quality control:**
     - Support `--quality <1-100>` for lossy formats (JPEG, WebP).
     - Default quality is 90.
+  - **Grayscale (`--grayscale`, v1.9, also on `resize`):**
+    - Apply the embedded color profile, then convert with ITU-R 601 luma weights.
+    - JPEG and PNG outputs are single-channel with no ICC profile; WebP is stored as RGB with the sRGB profile.
+    - PNG and WebP keep transparency; JPEG flattens it onto white.
+    - 16-bit grayscale input is scaled to 8 bits.
+    - File names are unchanged; `--suffix` separates color and gray versions.
   - **Relationship to resizing:**
     - `convert` focuses on format and encoding.
     - `resize` focuses on dimensions and quality.
@@ -262,6 +268,7 @@ ipro rename <file> --prefix-exif-date [options]
 - `--quality <1-100>` (default: 90) – for JPEG output (resize/convert).
 - `--output <directory>` (default: `./resized/` for resize, `./converted/` for convert) – output directory.
 - `--strip-exif` (convert, rename) – remove EXIF metadata from output.
+- `--grayscale` (convert, resize) – write a black-and-white image.
 - `--json` (info) – output metadata as JSON.
 - `--short` (info) – output a single CSV line of key fields.
 - `--csv` (info with field selection) – output comma-separated values.
@@ -493,7 +500,7 @@ Successfully created 4 images from photo.jpg
 
 ### 7.7 Advanced Features (v2.0)
 - Watermarking
-- Image filters (grayscale, blur, sharpen)
+- Image filters (blur, sharpen)
 - Smart cropping with face detection
 - Parallel processing for batch operations
 - Dry-run mode (`--dry-run`)

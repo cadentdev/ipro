@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ipro is a Python CLI tool for responsive image processing, designed for web developers working with static site generators. It provides commands for inspecting image metadata, resizing, converting formats, and renaming based on EXIF data, with command chaining via `+`.
 
 **Main file:** `ipro.py` (single-file Python script, ~1400 lines)
-**Current version:** 1.8.0
+**Current version:** 1.9.0
 **Python requirement:** 3.11+
 **Primary dependency:** Pillow (PIL), pillow-heif (for HEIF/HEIC support)
 
@@ -24,7 +24,7 @@ python3 ipro.py resize <file> --height <sizes> [--quality 90] [--output dir/]
 python3 ipro.py resize <file> --long-edge 2500 [--max-size 500KB] [--min-quality 70]
 
 # Convert command - change image format
-python3 ipro.py convert <file> --format jpeg [--quality 80] [--strip-exif]
+python3 ipro.py convert <file> --format jpeg [--quality 80] [--strip-exif] [--grayscale]
 
 # Rename command - rename based on format or EXIF date
 python3 ipro.py rename <file> --ext [--prefix-exif-date] [--output dir/]
@@ -36,7 +36,7 @@ python3 ipro.py resize photo.jpg --width 300,600 + convert --format webp
 
 ### Testing
 ```bash
-# Run all tests (553 total; 1 skips without the local DNG sample)
+# Run all tests (597 total; 1 skips without the local DNG sample)
 python -m pytest tests/ -v
 
 # Run specific test file
@@ -115,6 +115,7 @@ The CLI uses argparse subparsers for command routing:
 **Image conversion (`convert` command):**
 - `convert_image(...)` - Core conversion with sRGB, EXIF handling, GPS stripping (line 302)
 - `convert_to_srgb(img)` - ICC profile conversion to sRGB (line 253)
+- `to_grayscale(img, keep_alpha)` - Color-managed 8-bit gray (L/LA) without ICC profile; shared with resize (#40)
 - `_strip_gps_from_exif(exif_data)` - Removes GPS IFD for privacy (line 282)
 
 **Image resizing (`resize` command):**
@@ -176,6 +177,8 @@ tests/
 ├── test_heic.py            # HEIC through resize, convert and chains (#32)
 ├── test_keep_gps.py        # convert/rotate --keep-gps
 ├── test_resize_budget.py   # resize --long-edge and --max-size (#28, #29)
+├── test_grayscale.py       # convert/resize --grayscale (#40)
+├── test_resize_color.py    # resize color profile to sRGB (#42)
 ├── test_output_safety.py   # Source-overwrite guard, --prefix/--suffix (#25, #31, #30)
 ├── test_real_samples.py    # Real iPhone photos in tests/data/ (#32)
 ├── data/                   # Real-photo samples; see data/README.md
@@ -196,7 +199,7 @@ tests/
 - **Rename command:** 100% coverage
 - **Command chaining:** 100% coverage
 - **Security tests:** 25 tests covering path traversal, symlinks, decompression bombs, size limits, GPS stripping
-- **Overall:** 553 total tests
+- **Overall:** 597 total tests
 
 ## PRD and Task Tracking
 
@@ -222,6 +225,7 @@ Resized images use pattern: `{prefix}{basename}{suffix}_{size}.{ext}`
 - **EXIF:** Stripped by default from resized outputs
 - **Transparency:** Converted to white background for JPEG via `ensure_rgb_for_jpeg()`
 - **Color mode:** Converts to RGB for JPEG output
+- **Color profile:** Converted to sRGB and tagged as sRGB; untagged sources stay untagged (#42)
 - **Format validation:** Content-based via `get_image_format()` (not extension-based)
 - **Size limit:** Maximum 20 sizes per invocation
 
@@ -231,6 +235,7 @@ Resized images use pattern: `{prefix}{basename}{suffix}_{size}.{ext}`
 - **Formats:** JPEG, PNG, WebP
 - **Quality range:** 1-100 (default: 80)
 - **`--strip-exif`:** Removes all EXIF metadata
+- **`--grayscale`:** Also on resize. Single-channel JPEG/PNG with no ICC profile; don't run the result through `ensure_rgb_for_jpeg`
 - **`--keep-gps`:** Keeps GPS in preserved EXIF (convert and rotate; ignored with `--strip-exif`)
 
 ### Rename Behavior
