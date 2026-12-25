@@ -25,6 +25,7 @@ A command-line tool for generating multiple resolutions of images to support res
 - **Width/Height Based**: Resize by width or height while maintaining aspect ratio
 - **Smart Upscaling Prevention**: Automatically skips sizes larger than the original
 - **High-Quality Resampling**: Uses Lanczos algorithm for best quality
+- **sRGB Color Profile (v1.9+)**: Converts embedded profiles such as iPhone Display P3 to sRGB
 - **JPEG Optimization**: Control quality (1-100) with EXIF stripping by default
 - **Organized Output**: Configurable output directory with clean naming (`photo_300.jpg`)
 - **Format Support**: JPEG only in v1.0 (PNG, WebP, AVIF planned for future versions)
@@ -835,7 +836,7 @@ See [PRD.md](PRD.md) for the complete product requirements and future enhancemen
 - v1.2.1: **Breaking** - resize uses positional file arg, Instagram script, project rename
 - v1.3: Command chaining with `+` separator, source-relative `output/` default directory
 - v1.8: Safe output naming (`--prefix`/`--suffix`, `--force`), `resize --long-edge` and `--max-size`, HEIC resize, `--keep-gps`, Python 3.11+
-- v1.9: `--grayscale` for `convert` and `resize`
+- v1.9: `--grayscale` for `convert` and `resize`; `resize` converts color profiles to sRGB
 
 ### Planned Features
 

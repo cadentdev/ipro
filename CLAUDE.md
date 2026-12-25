@@ -36,7 +36,7 @@ python3 ipro.py resize photo.jpg --width 300,600 + convert --format webp
 
 ### Testing
 ```bash
-# Run all tests (590 total; 1 skips without the local DNG sample)
+# Run all tests (597 total; 1 skips without the local DNG sample)
 python -m pytest tests/ -v
 
 # Run specific test file
@@ -178,6 +178,7 @@ tests/
 ├── test_keep_gps.py        # convert/rotate --keep-gps
 ├── test_resize_budget.py   # resize --long-edge and --max-size (#28, #29)
 ├── test_grayscale.py       # convert/resize --grayscale (#40)
+├── test_resize_color.py    # resize color profile to sRGB (#42)
 ├── test_output_safety.py   # Source-overwrite guard, --prefix/--suffix (#25, #31, #30)
 ├── test_real_samples.py    # Real iPhone photos in tests/data/ (#32)
 ├── data/                   # Real-photo samples; see data/README.md
@@ -198,7 +199,7 @@ tests/
 - **Rename command:** 100% coverage
 - **Command chaining:** 100% coverage
 - **Security tests:** 25 tests covering path traversal, symlinks, decompression bombs, size limits, GPS stripping
-- **Overall:** 590 total tests
+- **Overall:** 597 total tests
 
 ## PRD and Task Tracking
 
@@ -224,6 +225,7 @@ Resized images use pattern: `{prefix}{basename}{suffix}_{size}.{ext}`
 - **EXIF:** Stripped by default from resized outputs
 - **Transparency:** Converted to white background for JPEG via `ensure_rgb_for_jpeg()`
 - **Color mode:** Converts to RGB for JPEG output
+- **Color profile:** Converted to sRGB and tagged as sRGB; untagged sources stay untagged (#42)
 - **Format validation:** Content-based via `get_image_format()` (not extension-based)
 - **Size limit:** Maximum 20 sizes per invocation
 

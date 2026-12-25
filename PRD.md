@@ -153,7 +153,7 @@ Future versions may add an `--in-place` option to override this behavior for use
     - Validate that quality is an integer between 1 and 100; invalid values must result in an error and non-zero exit.
   - **EXIF metadata handling for resized images:**
     - Strip EXIF metadata from resized outputs by default to optimize for web delivery.
-    - Maintain color profile (ICC) information during conversion.
+    - Convert embedded color profiles to sRGB and embed an sRGB profile (v1.9). Sources without a profile stay untagged.
     - Future versions may add flags for preserving EXIF or stripping ICC profiles, but these are out of scope for the initial implementation.
   - **Format and codec behavior:**
     - Initial `resize` implementation targets JPEG input and JPEG output only.

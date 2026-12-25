@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change, so add `--suffix -gray` to keep a color version beside it
 
 ### Fixed
+- **`resize` made iPhone photos look dull** (#42): it dropped the Display P3
+  color profile without converting the colors. `resize` now converts to sRGB
+  and embeds an sRGB profile, as `convert` does. Photos without a profile are
+  unchanged
 - `convert` no longer fails on an image with a damaged color profile; the
   profile is ignored
 
@@ -281,7 +285,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date | Description |
 |---------|------|-------------|
-| 1.9.0 | 2026-12-25 | --grayscale for convert and resize |
+| 1.9.0 | 2026-12-25 | --grayscale for convert and resize, resize color fix |
 | 1.8.0 | 2026-12-20 | Safe output naming, resize --long-edge/--max-size, HEIC resize, Python 3.11+ |
 | 1.4.0 | 2026-02-27 | First-class MPO format support, extract subcommand for multi-frame images |
 | 1.3.1 | 2026-02-12 | Refactoring and security hardening (13 findings fixed, 25 security tests) |

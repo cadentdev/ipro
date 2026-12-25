@@ -748,13 +748,14 @@ def parse_file_size(text):
     return size
 
 
-def _encode_jpeg(img, quality):
+def _encode_jpeg(img, quality, icc_profile=None):
     buf = io.BytesIO()
-    img.save(buf, 'JPEG', quality=quality, optimize=True)
+    img.save(buf, 'JPEG', quality=quality, optimize=True, icc_profile=icc_profile)
     return buf.getvalue()
 
 
-def encode_jpeg_within_budget(img, max_bytes, max_quality, min_quality):
+def encode_jpeg_within_budget(img, max_bytes, max_quality, min_quality,
+                              icc_profile=None):
     """Encode img as JPEG at the highest quality whose size fits max_bytes.
 
     Searches qualities between min_quality and max_quality in memory
@@ -765,17 +766,17 @@ def encode_jpeg_within_budget(img, max_bytes, max_quality, min_quality):
         (data, quality, fits): JPEG bytes, the quality used, and whether
         the result is within max_bytes.
     """
-    best = _encode_jpeg(img, max_quality)
+    best = _encode_jpeg(img, max_quality, icc_profile)
     if len(best) <= max_bytes:
         return best, max_quality, True
-    floor = _encode_jpeg(img, min_quality)
+    floor = _encode_jpeg(img, min_quality, icc_profile)
     if len(floor) > max_bytes:
         return floor, min_quality, False
 
     lo, lo_data, hi = min_quality, floor, max_quality  # lo fits, hi does not
     while hi - lo > 1:
         mid = (lo + hi) // 2
-        data = _encode_jpeg(img, mid)
+        data = _encode_jpeg(img, mid, icc_profile)
         if len(data) <= max_bytes:
             lo, lo_data = mid, data
         else:
@@ -1198,8 +1199,18 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
         orig_width, orig_height = img.size
 
         # Once, before scaling: every size then works on a single channel
+        icc_profile = None
         if grayscale:
             img = to_grayscale(img)
+        else:
+            # Outputs were read as sRGB but kept e.g. Display P3 values (#42).
+            # Tag them only if a profile was really applied
+            has_alpha = 'A' in img.getbands()
+            converted = convert_to_srgb(img, None if has_alpha else 'RGB')
+            if converted is not img:
+                img = converted
+                icc_profile = ImageCms.ImageCmsProfile(
+                    ImageCms.createProfile('sRGB')).tobytes()
 
         # Prepare output
         output_dir = Path(output_dir)
@@ -1264,11 +1275,12 @@ def resize_image(input_path, output_dir, sizes, dimension='width', quality=DEFAU
             if max_size:
                 data, used_quality, fits = encode_jpeg_within_budget(
                     resized_img, max_size, max_quality=quality,
-                    min_quality=min_quality)
+                    min_quality=min_quality, icc_profile=icc_profile)
                 write_bytes_atomically(data, output_path)
                 file_info = {'quality': used_quality, 'over_budget': not fits}
             else:
-                resized_img.save(output_path, 'JPEG', quality=quality, optimize=True)
+                resized_img.save(output_path, 'JPEG', quality=quality, optimize=True,
+                                 icc_profile=icc_profile)
 
             # Get file size
             file_size = get_file_size_kb(output_path)
